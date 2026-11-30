@@ -31,6 +31,7 @@ from atomic_information_lab.gaussian import (
     plan_value,
     solve_gaussian,
     solve_gaussian_retention,
+    terminal_loss,
     update,
 )
 
@@ -485,3 +486,137 @@ def test_deterministic_policy_from_a_state_after_readings(model):
 def test_after_readings_must_be_a_bool():
     with pytest.raises(ValueError):
         solve_gaussian_retention(DEFAULT_GAUSSIAN_MODEL, 2, 0.03, after_readings=1)
+
+
+# ------------------------------------------------------------------ R35d: findings of the independent review
+def test_after_readings_is_refused_for_the_prior():
+    """No data before the prior: an 'earlier innovation' does not exist (review finding 1)."""
+    m = DEFAULT_GAUSSIAN_MODEL
+    for st in (None, initial_state(m)):
+        with pytest.raises(ValueError):
+            solve_gaussian_retention(m, 2, 0.03, st, after_readings=True)
+
+
+def test_reported_damage_never_exceeds_the_limit():
+    """A two-plan mix meets the limit with equality; rounding must not report delta + 1 ulp."""
+    m = DEFAULT_GAUSSIAN_MODEL
+    for d in [i * 0.0025 for i in range(1, 41)]:
+        r = solve_gaussian_retention(m, 3, d)
+        if len(r.components) == 2:
+            assert r.damage <= d
+        if len(r.deterministic_components) == 2:
+            assert r.deterministic_damage <= d
+
+
+def _scaled(model, c):
+    from dataclasses import replace as dc_replace
+
+    return dc_replace(
+        model,
+        prior_var=model.prior_var * c,
+        bias_prior_var=model.bias_prior_var * c,
+        drift_var=model.drift_var * c,
+        bias_drift_var=model.bias_drift_var * c,
+        actions=tuple(dc_replace(a, noise_var=a.noise_var * c) for a in model.actions),
+        objective=dc_replace(model.objective, energy_lambda=model.objective.energy_lambda * c),
+    )
+
+
+@pytest.mark.parametrize("c", [1e-12, 1e-6, 1e6])
+@pytest.mark.parametrize("model", [DEFAULT_GAUSSIAN_MODEL, ALT], ids=["default", "alt"])
+def test_scale_invariance(model, c):
+    """Metamorphic: scaling every variance and the energy price by c scales every value and damage
+    by c and changes no decision. An absolute tie tolerance broke this at c = 1e-12 (review
+    finding 6: STOP 2.5e-13 returned instead of 1.15e-13), also in solve_gaussian."""
+    ms = _scaled(model, c)
+    for h in (2, 3):
+        a, b = solve_gaussian(model, h), solve_gaussian(ms, h)
+        assert a.sequence == b.sequence and b.value == pytest.approx(a.value * c, rel=1e-9)
+        for d in (0.01, 0.03, 0.08):
+            ra, rb = solve_gaussian_retention(model, h, d), solve_gaussian_retention(ms, h, d * c)
+            assert [p.sequence for _, p in ra.components] == [p.sequence for _, p in rb.components]
+            assert [p.sequence for _, p in ra.deterministic_components] == [
+                p.sequence for _, p in rb.deterministic_components
+            ]
+            assert ra.best_single_plan.sequence == rb.best_single_plan.sequence
+            assert rb.value == pytest.approx(ra.value * c, rel=1e-9)
+            assert rb.deterministic_value == pytest.approx(ra.deterministic_value * c, rel=1e-9)
+
+
+@pytest.mark.parametrize("model", [DEFAULT_GAUSSIAN_MODEL, ALT], ids=["default", "alt"])
+def test_a_plan_meets_a_limit_equal_to_its_own_damage(model):
+    """0.02 * 0.55 = 0.011000000000000001: a plan must be admissible at its own damage written as a
+    decimal (review finding 7); compared up to a few ulps, never more."""
+    names = [a.name for a in model.actions]
+    rounded = 0
+    for n in range(1, 4):
+        for seq in product(names, repeat=n):
+            st = initial_state(model)
+            for name in seq:
+                st = update(model, st, model.action(name))
+            lim = float(f"{st.damage:.12g}")
+            rounded += lim != st.damage
+            # the state reached by exactly these readings must be admissible at that limit
+            assert solve_gaussian(model, 0, st, retention_limit=lim).damage == st.damage
+            assert solve_gaussian_retention(model, 1, lim, st, after_readings=True).value <= terminal_loss(model, st)
+    assert rounded > 0  # the check is not vacuous: some damages are not exact decimals
+    with pytest.raises(ValueError):  # but not a real excess
+        solve_gaussian_retention(model, 2, 0.01, update(model, initial_state(model), model.actions[1]))
+
+
+@pytest.mark.parametrize("model", [DEFAULT_GAUSSIAN_MODEL, ALT], ids=["default", "alt"])
+def test_frontier_against_the_rational_oracle(model):
+    """Not the hull against itself (review finding 9): every frontier vertex and every midpoint
+    between vertices matches the pairwise rational optimum."""
+    f = gaussian_retention_frontier(model, 3)
+    ds = [d for d, _, _ in f] + [(a[0] + b[0]) / 2 for a, b in zip(f, f[1:], strict=False)]
+    for d in ds:
+        want = float(_oracle_optimum(model, 3, d))
+        assert min(v for dd, v, _ in f if dd <= d) >= want - TOL
+        k = max(i for i, (dd, _, _) in enumerate(f) if dd <= d)
+        if k + 1 < len(f):
+            (d1, v1, _), (d2, v2, _) = f[k], f[k + 1]
+            assert v1 + (v2 - v1) * (d - d1) / (d2 - d1) == pytest.approx(want, abs=TOL)
+        else:
+            assert f[-1][1] == pytest.approx(want, abs=TOL)
+
+
+def test_randomised_optimum_matches_the_oracle_at_horizon_four():
+    for d in (0.01, 0.031, 0.05, 0.11):
+        r = solve_gaussian_retention(DEFAULT_GAUSSIAN_MODEL, 4, d)
+        assert r.value == pytest.approx(float(_oracle_optimum(DEFAULT_GAUSSIAN_MODEL, 4, d)), abs=TOL)
+
+
+@pytest.mark.skipif(
+    not _git_has(REGISTRATION), reason="needs git history with the R34 registration (CI: fetch-depth 0)"
+)
+def test_shallow_clone_is_named_as_such(tmp_path):
+    """Review finding 4: a shallow clone was reported as 'squashed or rebased'."""
+    import json
+    import subprocess
+    import sys
+    from pathlib import Path
+
+    root = Path(__file__).resolve().parents[1]
+    head = subprocess.run(["git", "-C", str(root), "rev-parse", "HEAD"], capture_output=True, text=True).stdout.strip()
+    sh = tmp_path / "sh"
+    subprocess.run(["git", "init", "-q", str(sh)], check=True)
+    for rev in (head, REGISTRATION):
+        subprocess.run(["git", "-C", str(sh), "fetch", "-q", "--depth", "1", root.as_uri(), rev], check=True)
+    r = subprocess.run(
+        [
+            sys.executable,
+            str(root / "scripts" / "verify_preregistration.py"),
+            "--repo",
+            str(sh),
+            "--chain",
+            "r34",
+            "--head",
+            head,
+        ],
+        capture_output=True,
+        text=True,
+    )
+    rep = json.loads(r.stdout)
+    assert r.returncode == 1 and not rep["all_pass"]
+    assert len(rep["diagnosis"]) == 1 and "shallow" in rep["diagnosis"][0]

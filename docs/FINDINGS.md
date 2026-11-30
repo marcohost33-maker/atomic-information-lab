@@ -252,6 +252,28 @@ price of `a` plus the optimum after `a` with `after_readings=True` (two models, 
 <= 1e-11). Hosted CI (Ubuntu and Windows, Python 3.12/3.13, mutation probe) green on #8 and #9
 once Actions billing was restored.
 
+**R35d (independent review before merge, 2026-11-30).** Codex could not review #9 (usage limit
+reached), so a fresh reviewer that had not seen my reasoning checked `c74cc69..c0bdbaa`. It
+confirmed the convex-combination argument (including `retention_weight` and data-dependent
+stopping), the characterisation of the deterministic class and every documented number. It also
+found, and R35d fixes, each with a regression test that fails on the old code:
+(1) `after_readings=True` was accepted for the prior, where no earlier innovation exists (now
+refused); the flag is documented as the *ex-ante* problem (limit and damage averaged over the data
+that led to the state). (2) An absolute tie tolerance of 1e-12 made the solver wrong when all
+variances are of order 1e-12 (STOP 2.5e-13 returned, optimum 1.15e-13), also in `solve_gaussian`;
+ties are now relative to the value scale, checked by a scale-invariance test at `c = 1e-12, 1e-6,
+1e6` (the registered grid reproduces unchanged). (3) Raw float comparison made a plan
+inadmissible at its own damage written as a decimal (`0.02 * 0.55 = 0.011000000000000001`);
+limits are now compared up to a few ulps. (4) A two-plan mix reported `delta + 1 ulp` as its
+damage; reported as `delta`. (5) The squash diagnosis also fired for heads older than the
+registration and for shallow clones; it now names those causes (this session's own clone is
+shallow and its chains pass, so "shallow" alone proves nothing). (6) Wording: "41.63 % better"
+read as the wrong direction; the best single plan is up to 41.63 % *above* the deterministic
+policy. Not changed, stated instead: the optimality of the deterministic class (no deterministic
+policy does better) rests on the proof; tests check its value against an independent rational
+computation of the same characterisation and its achievability by simulation. With a limit,
+the CLI key `optimal` holds a `GaussianRetentionResult`, not a `GaussianPlan` (no `sequence`).
+
 ## 11. Not checked
 
 R6 figures, rounds R1–R7, the literature list of the earlier report, any

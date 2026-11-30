@@ -5,6 +5,16 @@ Changelog; versioning: SemVer.
 
 ## [Unreleased]
 
+### Fixed -- R35d: independent review before merge (FINDINGS §10)
+- `after_readings=True` refused for the prior; documented as the ex-ante problem.
+- Tie tolerance relative to the value scale (`solve_gaussian` and the retention solver were wrong
+  for variances of order 1e-12); limits compared up to a few ulps; a two-plan mix reports its
+  damage as `delta`.
+- `verify_preregistration.py`: diagnosis distinguishes squash/rebase or an older head from a
+  shallow clone.
+- Tests: scale invariance, admissibility at a plan's own damage, frontier against the rational
+  oracle, randomised optimum at `h = 4`, shallow-clone diagnosis.
+
 ### Fixed -- R35c: review before merge
 - `solve_gaussian_retention(..., after_readings=False)`: the deterministic class assumed no data
   before the start state; with `True` an earlier innovation draws the first reading and the

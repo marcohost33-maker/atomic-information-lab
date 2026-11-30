@@ -25,9 +25,10 @@ What git can show, and is checked here:
 * C5 the fixed setting parsed from the protocol (sessions, replications, seeds,
   start offset, design) equals the setting recorded in the results.
 
-If the registration commit is not an ancestor of ``--head`` (a squash or rebase merge, or a
-squashed checkout as in the Codex review of PR #8), the report says so under ``diagnosis``
-(R35); the checks stay fail-closed. Merge registered work with a merge commit.
+If the registration commit is not an ancestor of ``--head`` (a squash or rebase merge, a
+squashed checkout as in the Codex review of PR #8, a head older than the registration, or a
+shallow clone), the report names the likely cause under ``diagnosis`` (R35, R35d); the checks
+stay fail-closed. Merge registered work with a merge commit.
 
 What git cannot show, and is stated in ``limits`` instead of being checked: commit dates
 are written by the committer and prove no wall-clock order; a results file can be
@@ -50,8 +51,14 @@ PREREG = "1097c2d"
 FROZEN_END = "\n## Deviations"
 SQUASH_HINT = (
     "the registration commit {pre} is not an ancestor of head {head}: the history was squashed or "
-    "rebased, so the registered commits are no longer reachable from it. Merge registered work with a "
-    "merge commit (never squash or rebase); the checks stay fail-closed"
+    "rebased, or head predates the registration, so the registered commits are not reachable from it. "
+    "Merge registered work with a merge commit (never squash or rebase); the checks stay fail-closed"
+)
+SHALLOW_HINT = (
+    "the registration commit {pre} is not an ancestor of head {head} in this shallow clone: either the "
+    "history was squashed or rebased (or head predates the registration), or the shallow boundary cuts "
+    "the ancestry. Fetch the full history (fetch-depth 0, or git fetch --unshallow) to tell them apart; "
+    "the checks stay fail-closed"
 )
 MISSING_HINT = (
     "registration commit {pre} is not in this clone: fetch the full history (fetch-depth 0) or merge "
@@ -272,8 +279,18 @@ def verify(
         checks["C5_setting_matches_protocol"] = c5
 
     diagnosis = []
-    if _git(repo, "merge-base", "--is-ancestor", pre, head_sha, check=False) is None:
-        diagnosis.append(SQUASH_HINT.format(pre=pre[:7], head=head_sha[:7]))
+    anc = subprocess.run(
+        ["git", "-C", str(repo), "merge-base", "--is-ancestor", pre, head_sha], capture_output=True, timeout=60
+    )
+    if anc.returncode != 0:
+        shallow = (_git(repo, "rev-parse", "--is-shallow-repository", check=False) or "").strip() == "true"
+        if shallow:
+            diagnosis.append(SHALLOW_HINT.format(pre=pre[:7], head=head_sha[:7]))
+        elif anc.returncode == 1:
+            diagnosis.append(SQUASH_HINT.format(pre=pre[:7], head=head_sha[:7]))
+        else:
+            err = anc.stderr.decode(errors="replace").strip()
+            diagnosis.append(f"ancestry of {pre[:7]} and {head_sha[:7]} could not be determined: {err}")
     return {
         "schema": "ail-preregistration-check-v1",
         "registration_commit": pre,

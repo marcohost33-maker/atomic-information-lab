@@ -451,8 +451,8 @@ MUTANTS = {
     ),
     "M56_gauss_deterministic_groups_by_last_reading": (
         GAUSS_FILE,
-        "            sub = _hull_at(_lower_hull([p for p in points if p[2][:1] == (a.name,)]), delta)",
-        "            sub = _hull_at(_lower_hull([p for p in points if p[2][-1:] == (a.name,)]), delta)",
+        "            sub = _hull_at(_lower_hull([p for p in points if p[2][:1] == (a.name,)], tie), delta)",
+        "            sub = _hull_at(_lower_hull([p for p in points if p[2][-1:] == (a.name,)], tie), delta)",
         "the best deterministic policy mixes plans that do not share their first reading (R35b): it would "
         "need a coin before any data; caught as a guard by the shared-first-reading check",
         {R35: "guard"},

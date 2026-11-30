@@ -67,7 +67,7 @@ infinite-horizon, time-average analogue for constrained Markov chains is Beutler
 * best deterministic policy: the first reading is fixed, but from then on the standardised
   innovation of a reading is a uniform draw supplied by the data, so the policy can mix any
   continuations that share that first reading -- the best over first readings of the hull of the
-  plans starting with it (N-53). Up to 41.63 % better than the best single plan (left limit at
+  plans starting with it (N-53). The best single plan is up to 41.63 % above it (left limit at
   ``delta -> 0.031``), so under an expected limit a data-dependent rule beats every fixed plan;
 * randomised optimum: what an external coin before the first reading adds over the best
   deterministic policy -- up to 29.03 % (``delta ~ 0.01303``). When both hull plans share their
@@ -85,6 +85,7 @@ model, up to floating-point rounding; model error is not quantified.
 
 from __future__ import annotations
 
+import sys
 from collections.abc import Sequence
 from dataclasses import dataclass, field
 from math import isfinite
@@ -122,7 +123,19 @@ __all__ = [
 
 GAUSSIAN_SCOPE = "MODEL_INTERNAL_EXACT_LINEAR_GAUSSIAN"
 MAX_GAUSSIAN_HORIZON = 10
-TIE_TOL = 1e-12
+TIE_TOL = 1e-12  # relative to the value scale of the choice at hand (R35d)
+_ULP = 4 * sys.float_info.epsilon
+
+
+def _fits(damage: float, limit: float) -> bool:
+    """``damage <= limit`` up to a few ulps (0.02 * 0.55 = 0.011000000000000001 meets 0.011)."""
+    return damage <= limit + _ULP * max(abs(limit), abs(damage))
+
+
+def _tie(values) -> float:
+    """Tie tolerance scaled to the values compared (an absolute 1e-12 hid whole models, R35d)."""
+    return TIE_TOL * max((abs(v) for v in values), default=0.0)
+
 
 Matrix = tuple[tuple[float, float, float], tuple[float, float, float], tuple[float, float, float]]
 
@@ -404,9 +417,10 @@ def plan_value(model: GaussianModel, sequence: Sequence[str], state: GaussianSta
 def _pick(options: list[tuple[float, tuple[str, ...]]]) -> tuple[float, tuple[str, ...]]:
     if not options or any(not isfinite(v) for v, _ in options):
         raise ArithmeticError("non-finite or empty Bellman choice set")
+    tie = _tie(v for v, _ in options)
     best = options[0]
     for opt in options[1:]:
-        if opt[0] < best[0] - TIE_TOL:
+        if opt[0] < best[0] - tie:
             best = opt
     return best
 
@@ -415,7 +429,7 @@ def _bellman(model: GaussianModel, st: GaussianState, h: int, limit: float | Non
     options = [(terminal_loss(model, st), ())]  # STOP first: wins ties
     if h > 0:
         for a in model.actions:
-            if limit is not None and st.damage + model.drift_var * a.backaction > limit:
+            if limit is not None and not _fits(st.damage + model.drift_var * a.backaction, limit):
                 continue  # the reading would break the retention limit: inadmissible
             v, rest = _bellman(model, update(model, st, a), h - 1, limit)
             options.append((_step_cost(model, a) + v, (a.name, *rest)))
@@ -445,7 +459,7 @@ def solve_gaussian(
     _check_limit(retention_limit)
     st = initial_state(model) if state is None else state
     _check_state(st)
-    if retention_limit is not None and st.damage > retention_limit:
+    if retention_limit is not None and not _fits(st.damage, retention_limit):
         raise ValueError("the start state already violates the retention limit")
     _, seq = _bellman(model, st, horizon, retention_limit)
     return plan_value(model, seq, st)
@@ -486,7 +500,11 @@ class GaussianRetentionResult:
       (N-53). Its components always share their first reading; the split is on the innovation of
       the last shared reading. If the start state already follows observed readings
       (``after_readings=True``), the innovation of the last of them can draw the first reading as
-      well, and the deterministic policy reaches the randomised optimum.
+      well, and the deterministic policy reaches the randomised optimum. This is the *ex-ante*
+      problem: ``state.damage`` and the limit are averages over the data that led to ``state``,
+      and the rule is fixed before those data are seen. For a decision taken after seeing them
+      that earlier innovation is a known number, not a draw (and the damage given the data is
+      ``conditional_damage``, N-51).
     * ``best_single_plan``: the best open-loop plan meeting the limit (``solve_gaussian``).
 
     ``multiplier`` is the price ``mu*`` of the limit (slope of the lower hull at ``delta``);
@@ -531,22 +549,25 @@ def _plan_points(model: GaussianModel, st: GaussianState, horizon: int) -> list[
     return out
 
 
-def _lower_hull(points: list[Point]) -> list[Point]:
+def _lower_hull(points: list[Point], tie: float | None = None) -> list[Point]:
     """Vertices of the lower-left convex hull, damage increasing and value strictly decreasing.
 
-    Points within ``TIE_TOL`` in value keep the earlier one (STOP first, then catalogue order).
+    Points within ``tie`` in value (default: ``TIE_TOL`` times the largest value) keep the earlier
+    one (STOP first, then catalogue order).
     """
+    if tie is None:
+        tie = _tie(v for _, v, _ in points)
     order = sorted(range(len(points)), key=lambda i: (points[i][0], points[i][1], i))
     front: list[Point] = []
     for i in order:  # Pareto front: each kept point is strictly cheaper than all with less damage
-        if not front or points[i][1] < front[-1][1] - TIE_TOL:
+        if not front or points[i][1] < front[-1][1] - tie:
             front.append(points[i])
     hull: list[Point] = []
     for p in front:
         while len(hull) >= 2:
             (d1, v1, _), (d2, v2, _) = hull[-2], hull[-1]
             # drop the middle vertex unless it lies strictly below the chord from hull[-2] to p
-            if (v2 - v1) * (p[0] - d1) >= (p[1] - v1) * (d2 - d1) - TIE_TOL * (p[0] - d1):
+            if (v2 - v1) * (p[0] - d1) >= (p[1] - v1) * (d2 - d1) - tie * (p[0] - d1):
                 hull.pop()
             else:
                 break
@@ -556,11 +577,11 @@ def _lower_hull(points: list[Point]) -> list[Point]:
 
 def _hull_at(hull: list[Point], delta: float) -> tuple[float, list[tuple[float, tuple[str, ...]]], float] | None:
     """(value, [(weight, sequence)], slope price) of a lower hull at ``delta``; None if infeasible."""
-    if not hull or hull[0][0] > delta:
+    if not hull or not _fits(hull[0][0], delta):
         return None
-    if hull[-1][0] <= delta:  # the limit does not bind on this hull
+    if _fits(hull[-1][0], delta):  # the limit does not bind on this hull
         return hull[-1][1], [(1.0, hull[-1][2])], 0.0
-    k = max(i for i, (d, _, _) in enumerate(hull) if d <= delta)
+    k = max(i for i, (d, _, _) in enumerate(hull) if _fits(d, delta))
     (d1, v1, s1), (d2, v2, s2) = hull[k], hull[k + 1]
     mu = (v1 - v2) / (d2 - d1)
     q = (d2 - delta) / (d2 - d1)  # weight of the plan with less damage
@@ -612,6 +633,8 @@ def solve_gaussian_retention(
     """
     if type(after_readings) is not bool:
         raise ValueError("after_readings must be True or False")
+    if after_readings and (state is None or state == initial_state(model)):
+        raise ValueError("after_readings=True needs a state reached by readings, not the prior")
     _check_horizon(horizon)
     if delta is None:
         raise ValueError("delta must be a finite number >= 0")
@@ -619,10 +642,11 @@ def solve_gaussian_retention(
     delta = float(delta)
     st = initial_state(model) if state is None else state
     _check_state(st)
-    if st.damage > delta:
+    if not _fits(st.damage, delta):
         raise ValueError("the start state already violates the retention limit")
     points = _plan_points(model, st, horizon)
-    hull = _lower_hull(points)
+    tie = _tie(v for _, v, _ in points)
+    hull = _lower_hull(points, tie)
     unconstrained = plan_value(model, hull[-1][2], st)
     found = _hull_at(hull, delta)
     if found is None:  # unreachable: the empty plan has the start damage
@@ -636,24 +660,32 @@ def solve_gaussian_retention(
         det = (found[0], mix)
     else:
         for a in model.actions:
-            sub = _hull_at(_lower_hull([p for p in points if p[2][:1] == (a.name,)]), delta)
-            if sub is not None and sub[0] < det[0] - TIE_TOL:
+            sub = _hull_at(_lower_hull([p for p in points if p[2][:1] == (a.name,)], tie), delta)
+            if sub is not None and sub[0] < det[0] - tie:
                 det = (sub[0], sub[1])
     det_comps = tuple((w, plan_value(model, seq, st)) for w, seq in det[1])
 
-    feasible = [(v, i) for i, (d, v, _) in enumerate(points) if d <= delta]
+    feasible = [(v, i) for i, (d, v, _) in enumerate(points) if _fits(d, delta)]
     single = plan_value(model, points[min(feasible, key=lambda t: (t[0], t[1]))[1]][2], st)
 
     value = sum(w * p.value for w, p in comps)
     damage = sum(w * p.damage for w, p in comps)
     det_value = sum(w * p.value for w, p in det_comps)
     det_damage = sum(w * p.damage for w, p in det_comps)
+    # a two-plan mix meets the limit with equality; report delta, not delta plus a rounding ulp
+    if len(comps) == 2:
+        damage = min(damage, delta)
+    if len(det_comps) == 2:
+        det_damage = min(det_damage, delta)
     dual = min(v + mu * (d - delta) for d, v, _ in points)
     gap = value - dual
-    tol = 4 * (horizon + 1) * TIE_TOL * max(1.0, abs(value), mu)
+    scale_v = max(abs(v) for _, v, _ in points)
+    scale_d = max(delta, max(d for d, _, _ in points))
+    tol = 4 * (horizon + 1) * TIE_TOL * max(scale_v, abs(value))
+    tol_d = 4 * (horizon + 1) * TIE_TOL * scale_d
     if not all(isfinite(x) for x in (value, damage, mu, dual, gap, det_value, det_damage)):
         raise ArithmeticError("non-finite retention optimum")
-    if damage > delta + tol or det_damage > delta + tol or abs(gap) > tol:
+    if damage > delta + tol_d or det_damage > delta + tol_d or abs(gap) > tol:
         raise ArithmeticError("retention optimum fails its own certificate")
     if not value - tol <= det_value <= single.value + tol:
         raise ArithmeticError("policy classes out of order: mixture <= deterministic <= single plan violated")

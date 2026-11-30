@@ -287,7 +287,7 @@ def test_cli_gaussian(capsys):
     assert out["lookahead"]["depth"] == 2 and out["optimal"]["scope"] == GAUSSIAN_SCOPE
     assert main(["gaussian", "--horizon", "4", "--retention-limit", "0.03"]) == 0
     out = json.loads(capsys.readouterr().out)
-    assert out["optimal"]["damage"] <= 0.03 + TOL and "reference_plan" not in out
+    assert out["optimal"]["damage"] <= 0.03 and "reference_plan" not in out
     assert out["best_plan_under_limit"]["damage"] <= 0.03
     assert out["optimal"]["value"] <= out["best_plan_under_limit"]["value"] + TOL
     assert out["optimal"]["value"] == pytest.approx(
