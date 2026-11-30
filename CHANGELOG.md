@@ -5,6 +5,13 @@ Changelog; versioning: SemVer.
 
 ## [Unreleased]
 
+### Changed -- R36: CI budget of the mutation probe
+- One probe job needed 68.6 of its 75 minutes on 2026-11-30 (run 46461190965); the profile
+  likelihood suite alone (161 s per run, 12 mutants) is about half of it. The probe now runs as
+  four matrix jobs (`--shard K/N`), balanced by longest-processing-time first on measured suite
+  costs (`SUITE_COST`); about 15 minutes each locally, limit 45. Tests check that the shards are
+  disjoint, cover the catalogue, are balanced within 1.35x and that CI runs every shard.
+
 ### Fixed -- R35d: independent review before merge (FINDINGS §10)
 - `after_readings=True` refused for the prior; documented as the ex-ante problem.
 - Tie tolerance relative to the value scale (`solve_gaussian` and the retention solver were wrong

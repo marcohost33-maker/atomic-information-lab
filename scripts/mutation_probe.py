@@ -458,6 +458,48 @@ MUTANTS = {
         {R35: "guard"},
     ),
 }
+# Rough wall time of one run of each suite in seconds (Linux, Python 3.13, measured 2026-11-30).
+# Only used to balance shards; a wrong figure costs balance, never coverage. A suite missing here
+# fails tests/test_mutation_probe.py, so a new suite gets a weight when it gets a mutant.
+SUITE_COST = {
+    METAMORPHIC: 1.2,
+    SIMULATION: 2.9,
+    CROSS: 5.5,
+    RETENTION: 39.6,
+    IDENT: 5.6,
+    "tests/test_r29_estimator_scope.py": 2.3,
+    "tests/test_r30_crossfamily_ail4.py": 11.2,
+    PROFILE: 1.3,
+    PARETO: 14.9,
+    PL: 161.5,
+    GAUSS: 14.2,
+    R35: 11.9,
+}
+
+
+def mutant_cost(mid: str) -> float:
+    return sum(SUITE_COST[s] for s in MUTANTS[mid][4])
+
+
+def shard(k: int, n: int) -> list[str]:
+    """Mutant ids of shard ``k`` of ``n`` (1-based): longest processing time first.
+
+    Deterministic: mutants sorted by cost (descending, then id), each to the least loaded shard
+    (ties: lowest index). The shards are disjoint and cover the catalogue (tested). Each shard
+    also runs the baseline of the suites it uses, so the shards together cost a little more than
+    one run, but none of them comes near the job limit (R35d: one job needed 68.6 of 75 min).
+    """
+    if type(k) is not int or type(n) is not int or not 1 <= k <= n:
+        raise ValueError("shard must be K/N with 1 <= K <= N")
+    loads = [0.0] * n
+    members: list[list[str]] = [[] for _ in range(n)]
+    for mid in sorted(MUTANTS, key=lambda m: (-mutant_cost(m), m)):
+        i = min(range(n), key=lambda j: (loads[j], j))
+        loads[i] += mutant_cost(mid)
+        members[i].append(mid)
+    return sorted(members[k - 1])
+
+
 _RELATION_PREFIXES = ("AssertionError", "assert ", "Failed: DID NOT RAISE")
 _GUARD_ERRORS = ("ValueError", "ArithmeticError", "ZeroDivisionError", "OverflowError", "FloatingPointError")
 
@@ -561,9 +603,19 @@ def probe(mutant_ids=None) -> dict:
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("mutants", nargs="*", help="mutant ids (default: all)")
+    parser.add_argument("--shard", default=None, metavar="K/N", help="run only shard K of N (CI matrix)")
     args = parser.parse_args()
     try:
-        out = probe(args.mutants or None)
+        if args.shard is not None:
+            if args.mutants:
+                raise ValueError("--shard and explicit mutant ids are exclusive")
+            parts = args.shard.split("/")
+            if len(parts) != 2 or not all(x.isdigit() for x in parts):
+                raise ValueError("shard must be K/N with 1 <= K <= N")
+            ids = shard(int(parts[0]), int(parts[1]))
+        else:
+            ids = args.mutants or None
+        out = probe(ids)
     except (ValueError, RuntimeError) as exc:
         print(json.dumps({"schema": SCHEMA, "verdict": "fail", "error": str(exc)}, sort_keys=True))
         return 2
