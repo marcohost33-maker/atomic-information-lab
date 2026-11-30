@@ -454,3 +454,34 @@ def test_non_numeric_limits_are_rejected(delta):
         solve_gaussian_retention(DEFAULT_GAUSSIAN_MODEL, 2, delta)
     with pytest.raises(ValueError):
         solve_gaussian(DEFAULT_GAUSSIAN_MODEL, 2, retention_limit=delta)
+
+
+# ------------------------------------------------------------------ R35c: data seen before the start state
+@pytest.mark.parametrize("model", [DEFAULT_GAUSSIAN_MODEL, ALT], ids=["default", "alt"])
+def test_deterministic_policy_from_a_state_after_readings(model):
+    """Exact consistency between horizons: the deterministic value of the plans that start with
+    reading ``a`` (h + 1 from the prior) equals the price of ``a`` plus the optimum from the state
+    after ``a`` with ``after_readings=True`` (h more readings). This is the step N-53 rests on."""
+    from atomic_information_lab.gaussian import _hull_at, _lower_hull, _plan_points
+
+    h = 2
+    st0 = initial_state(model)
+    for d in (0.0, 0.01, 0.03, 0.08, 0.3):
+        pts = _plan_points(model, st0, h + 1)
+        for a in model.actions:
+            group = _hull_at(_lower_hull([p for p in pts if p[2][:1] == (a.name,)]), d)
+            st1 = update(model, st0, a)
+            if st1.damage > d:
+                assert group is None
+                continue
+            r = solve_gaussian_retention(model, h, d, st1, after_readings=True)
+            price = model.objective.energy_lambda * a.energy
+            assert group[0] == pytest.approx(price + r.value, abs=1e-11), (a.name, d)
+            assert r.deterministic_value == pytest.approx(r.value, abs=TOL)
+            plain = solve_gaussian_retention(model, h, d, st1)
+            assert plain.deterministic_value >= r.deterministic_value - TOL
+
+
+def test_after_readings_must_be_a_bool():
+    with pytest.raises(ValueError):
+        solve_gaussian_retention(DEFAULT_GAUSSIAN_MODEL, 2, 0.03, after_readings=1)

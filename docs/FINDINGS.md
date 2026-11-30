@@ -242,6 +242,16 @@ analogue, also in `retention.py`. (5) The claim that GitHub checks out `refs/pul
 reachable from the session. Mutant M56 (deterministic policy grouped by the last reading) is
 caught by the new guard; M54 is now also killed by relations, M55 by the guard.
 
+**R35c (review before merge, 2026-11-30).** `deterministic_value` silently assumed that no
+reading was observed before the start state. For a `state` reached by earlier readings, the
+innovation of the last of them can draw the first reading as well, so the deterministic policy
+reaches the randomised optimum; `solve_gaussian_retention(..., after_readings=True)` makes this
+explicit (default `False`, the prior). An exact test checks the step N-53 rests on: for every
+first reading `a`, the hull of the plans starting with `a` (`h + 1` from the prior) equals the
+price of `a` plus the optimum after `a` with `after_readings=True` (two models, five limits,
+<= 1e-11). Hosted CI (Ubuntu and Windows, Python 3.12/3.13, mutation probe) green on #8 and #9
+once Actions billing was restored.
+
 ## 11. Not checked
 
 R6 figures, rounds R1–R7, the literature list of the earlier report, any

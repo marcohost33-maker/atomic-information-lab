@@ -484,7 +484,9 @@ class GaussianRetentionResult:
       Its first reading is fixed (no data yet); from the first reading on the data can draw, so it
       is the best over first readings ``a`` of the lower hull of the plans that start with ``a``
       (N-53). Its components always share their first reading; the split is on the innovation of
-      the last shared reading.
+      the last shared reading. If the start state already follows observed readings
+      (``after_readings=True``), the innovation of the last of them can draw the first reading as
+      well, and the deterministic policy reaches the randomised optimum.
     * ``best_single_plan``: the best open-loop plan meeting the limit (``solve_gaussian``).
 
     ``multiplier`` is the price ``mu*`` of the limit (slope of the lower hull at ``delta``);
@@ -593,6 +595,8 @@ def solve_gaussian_retention(
     horizon: int = 5,
     delta: float = 0.0,
     state: GaussianState | None = None,
+    *,
+    after_readings: bool = False,
 ) -> GaussianRetentionResult:
     """Bayes-optimal policy under the expected limit ``E[(x - x0)^2] <= delta`` (N-52), with the
     best deterministic policy (N-53) and the best single plan next to it.
@@ -600,7 +604,14 @@ def solve_gaussian_retention(
     Exact over all policies (randomised or data-dependent): the lower convex hull of the plan
     points ``(D(s), V(s))`` at ``delta``. Cost: every plan is evaluated once
     (``sum_k |A|^k`` covariance updates, as ``solve_gaussian``).
+
+    ``after_readings``: whether readings were observed before ``state`` (R35c). Default
+    ``False``: the first decision is taken before any data, so a deterministic policy cannot mix
+    first readings. With ``True`` (a ``state`` reached by earlier readings), the deterministic
+    policy equals the randomised optimum.
     """
+    if type(after_readings) is not bool:
+        raise ValueError("after_readings must be True or False")
     _check_horizon(horizon)
     if delta is None:
         raise ValueError("delta must be a finite number >= 0")
@@ -621,10 +632,13 @@ def solve_gaussian_retention(
 
     # best deterministic policy: fixed first reading (or STOP), then the data may draw
     det: tuple[float, list[tuple[float, tuple[str, ...]]]] = (points[0][1], [(1.0, ())])  # STOP
-    for a in model.actions:
-        sub = _hull_at(_lower_hull([p for p in points if p[2][:1] == (a.name,)]), delta)
-        if sub is not None and sub[0] < det[0] - TIE_TOL:
-            det = (sub[0], sub[1])
+    if after_readings:  # an earlier innovation draws the first reading too
+        det = (found[0], mix)
+    else:
+        for a in model.actions:
+            sub = _hull_at(_lower_hull([p for p in points if p[2][:1] == (a.name,)]), delta)
+            if sub is not None and sub[0] < det[0] - TIE_TOL:
+                det = (sub[0], sub[1])
     det_comps = tuple((w, plan_value(model, seq, st)) for w, seq in det[1])
 
     feasible = [(v, i) for i, (d, v, _) in enumerate(points) if d <= delta]
@@ -643,7 +657,7 @@ def solve_gaussian_retention(
         raise ArithmeticError("retention optimum fails its own certificate")
     if not value - tol <= det_value <= single.value + tol:
         raise ArithmeticError("policy classes out of order: mixture <= deterministic <= single plan violated")
-    if len(det_comps) == 2 and not _shared(det_comps[0][1].sequence, det_comps[1][1].sequence):
+    if not after_readings and len(det_comps) == 2 and not _shared(det_comps[0][1].sequence, det_comps[1][1].sequence):
         raise ArithmeticError("deterministic components must share their first reading")
     shared = _shared(comps[0][1].sequence, comps[1][1].sequence) if len(comps) == 2 else ()
     return GaussianRetentionResult(

@@ -5,6 +5,11 @@ Changelog; versioning: SemVer.
 
 ## [Unreleased]
 
+### Fixed -- R35c: review before merge
+- `solve_gaussian_retention(..., after_readings=False)`: the deterministic class assumed no data
+  before the start state; with `True` an earlier innovation draws the first reading and the
+  deterministic policy equals the randomised optimum. Exact cross-horizon consistency test.
+
 ### Fixed -- R35b: self-review of R35 (correction record in FINDINGS §10)
 - `GaussianRetentionResult.deterministic` held the best single plan, not the best deterministic
   policy; renamed `best_single_plan`. The deterministic class is now solved exactly
