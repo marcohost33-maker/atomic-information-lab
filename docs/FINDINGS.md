@@ -181,6 +181,8 @@ were committed together in `f1eb353` before the grid was computed; results
 | N-49 | Post hoc, descriptive only (not registered): 22 / 27 optimal plans start with a target read and place the reference read after it; where the two-step rule loses (15 points) it reads the reference first in 10 and uses the optimum's readings in a worse order in 7. The order matters because the offset drifts between readings. | post hoc | same file |
 | N-50 | Counter-case to an over-general reading of N-47 (R34b, exploratory, not pre-registered; a prototype was seen first). Same dynamics, readings and energies; terminal decision "sign of `x0`", 0-1 loss. The risk of a fixed plan is `1/2 - arctan(sqrt((v0 - v)/v))/pi` (closed form, checked by simulation); the Bayes-optimal adaptive value for `h = 2` follows from the Gaussian martingale of the posterior mean. Adaptive beats the best of all fixed plans of length <= 2 at every price: 0.213575 vs 0.213756 (`lambda = 0.004`, +0.08 %), 0.230658 vs 0.231819 (0.012, +0.50 %), 0.268622 vs 0.275019 (0.036, +2.33 %); quadrature error (step halving) <= 9e-7, at least 200x below each gap. Monte Carlo of the verbal model with the Kalman filter reproduces each adaptive value (abs(z) <= 1.4; its SE 0.002 checks the value, not the gap). Control: the same problem with the variance loss has adaptive = open-loop. | CONFIRMED (exploratory) | `scripts/sign_adaptivity.py`, `docs/SIGN_ADAPTIVITY.json`; tests re-run the quadrature coarser and compare |
 | N-51 | The R34 docstring and README said that pathwise and expected retention limits coincide in the Gaussian line. False: the posterior damage `E[(x - x0)^2 | D] = Var(x - x0 | D) + E[x - x0 | D]^2` depends on the data (0.037 vs 0.149 after the same two `fast` readings with data 0/0 and 2/-2); only its average is the deterministic damage (law of total expectation, checked by 20 000 simulations). Under Gaussian tails it is unbounded, so a hard pathwise limit would admit only readings carrying no information about `x - x0`. `retention_limit` is now documented as the expected limit; `conditional_damage` added. | REFUTED (own claim), corrected | `tests/test_r34_gaussian.py` |
+| N-52 | Cross-family finding (Codex review of PR #8, P2). `solve_gaussian(..., retention_limit=δ)` was documented as the Bayes-optimal policy under the *expected* limit `E[(x − x0)²] ≤ δ`; it is only the best single plan. Every policy, randomised or data-dependent, induces a distribution over the reading sequences it carries out, and its value and damage are the matching averages of the plan values and damages (posterior variances do not depend on the data; a reading's drift has mean zero given everything decided before it). The optimum is the lower convex hull of the plan points at δ: one plan or a mix of two (`solve_gaussian_retention`, with multiplier, dual bound over all plans and duality gap; `gaussian_retention_frontier` gives the hull for every δ). Codex's case (default model, `h = 1`, δ = 0.01): STOP 0.25 vs ½ STOP + ½ `fast` 0.2072698413. **Exact supremum over δ** (default model, corrected in R35b): the best single plan is up to 52.76 % above the optimum for `h ≥ 2` (51.94 % for `h = 1`), a left limit at δ → 0.02, not attained. The multiplier is the retention weight that makes both hull plans optimal (Gaussian analogue of N-15). | CONFIRMED (review correct), fixed | `tests/test_r35_retention_mixture.py`: rational oracle over every plan and every pair of plans (no hull), two models, `h` ≤ 3, 10 limits each, ≤ 1e-12; dual gap ≤ 1e-10; value non-increasing and convex in δ on 41 limits; suprema pinned; mutants M53–M54 |
+| N-53 | Refinement of N-47 (exploratory, not pre-registered; R35, corrected and extended in R35b). Under an expected limit the best **deterministic** policy is data-dependent: its first reading is fixed, but from then on the standardised innovation `e/√s` of a reading is a uniform draw supplied by the data (`Φ(e/√s)`), so it can mix any continuations that share the first reading. Its value is the best over first readings `a` of the lower hull of the plans starting with `a` (STOP included); it lies between the randomised optimum and the best single plan. Exact suprema over δ (default model, `h ≥ 2`): best single plan up to 41.63 % above the best deterministic policy (left limit at δ → 0.031); best deterministic policy up to 29.03 % above the randomised optimum (attained near δ = 0.01303; this is the value of an external coin before the first reading). `h = 1`: deterministic = single plan (no data before the only decision). Examples: `h = 2`, δ = 0.03: 0.120491 (mix, needs a coin) / 0.122420 (read `fast`, then stop or read `reference` by the innovation) / 0.164540 (single plan `fast`); `h = 2`, δ = 0.08: the hull plans share `reference`, deterministic = randomised = 0.115260 vs 0.116174. Against randomised open-loop plans adaptivity is still worth exactly zero. Simulation of the verbal model, 20 000 runs each: mixture split value z = −0.97, damage z = 0.66; deterministic policy at δ = 0.03 within \|z\| < 4 for value and damage; negative controls with swapped weights: damage \|z\| > 4 (−138 for the mix). | CONFIRMED (exploratory) | `tests/test_r35_retention_mixture.py`: rational oracle for the deterministic class (single plans and pairs sharing the first reading), `h` ≤ 3, two models; simulation; mutants M55–M56 |
 
 **R34b correction record (self-review of R34, same day).** Besides N-47 (scope) and N-51:
 (1) `gaussian_table` crashed for any catalogue without the default action names; (2)
@@ -203,6 +205,74 @@ relation, M52 by the fail-closed guard (unknown action name), which is how the d
 
 Limits: model-internal, synthetic, one model class with three actions; the grid varies three of
 the eight parameters; `h = 6`. No statement about an instrument.
+
+**R35 correction record (cross-family: Codex review of PR #8 at `c74cc69`).**
+P2 (expected retention limit) was correct and is fixed as N-52/N-53: the single-plan result keeps
+its function under its correct name (best plan under the limit); the CLI `gaussian
+--retention-limit` reports the exact (possibly mixed) optimum as `optimal` and the single plan as
+`best_plan_under_limit`. P1 (registration ancestry) was reproduced and needs no history change:
+on the pushed branch (`f1eb353 → 48048e2 → 87523e0 → c74cc69`) and on a merge commit of it, the
+shape GitHub checks out for `pull_request` (`refs/pull/N/merge`), every chain passes; the review's
+commit `2d1080d` (parent `84cb661`) is not in this repository and has the shape of a squash, for
+which R34 C2 and C4 fail exactly as reported. The gate is meant to fail there and stays
+fail-closed; `verify_preregistration.py` now names the cause under `diagnosis` (and when the
+registration commit is missing from a clone), and a test squashes the branch in a scratch clone
+and checks both outcomes. Consequence kept from R34: merge with a merge commit, never squash or
+rebase. Mutants M53 (mixture weights swapped) and M54 (hull keeps non-convex points) are caught
+by the result's own certificate (guard); M55 (shared prefix inverted) by a relation.
+
+**R35b correction record (self-review of R35, same day).** (1) N-52 said "largest gap seen:
+36.6 %". That was a coarse grid of limits, not a measurement of the maximum; the exact supremum
+is 52.76 % (ratio of a step function and a piecewise-linear function is monotone between
+breakpoints, so the supremum sits at a breakpoint or its left limit; a first exact pass missed
+the crossings of the per-first-reading hulls and gave 23.45 % for the coin's value, the grid gave
+29.02 %, the corrected exact value is 29.03 %). (2) N-53 said a mix needs no coin "when both hull
+plans share their first readings" and that "adaptivity is worth more than zero". Too narrow and
+too loose at once: the best deterministic policy is data-dependent *whenever* `h ≥ 2` (not only
+when the hull plans share a prefix), and adaptivity beats every fixed plan but not randomised
+open-loop plans. (3) The result field `deterministic` held the best single plan, not the best
+deterministic policy -- the opposite of what the same name means in the discrete line
+(`RetentionResult.deterministic_value`); renamed `best_single_plan`, and the deterministic
+class is now solved exactly (`deterministic_value`, `deterministic_components`). (4) Beutler &
+Ross 1985 was cited as the source of the mix-of-two result; it proves it for infinite-horizon
+time-average constrained Markov chains (doi:10.1016/0022-247X(85)90288-4). Here the result
+follows from the linear programme over plan weights; the citation is now marked as the
+analogue, also in `retention.py`. (5) The claim that GitHub checks out `refs/pull/N/merge` for
+`pull_request` rests on community sources and our own merge-commit test; docs.github.com was not
+reachable from the session. Mutant M56 (deterministic policy grouped by the last reading) is
+caught by the new guard; M54 is now also killed by relations, M55 by the guard.
+
+**R35c (review before merge, 2026-11-30).** `deterministic_value` silently assumed that no
+reading was observed before the start state. For a `state` reached by earlier readings, the
+innovation of the last of them can draw the first reading as well, so the deterministic policy
+reaches the randomised optimum; `solve_gaussian_retention(..., after_readings=True)` makes this
+explicit (default `False`, the prior). An exact test checks the step N-53 rests on: for every
+first reading `a`, the hull of the plans starting with `a` (`h + 1` from the prior) equals the
+price of `a` plus the optimum after `a` with `after_readings=True` (two models, five limits,
+<= 1e-11). Hosted CI (Ubuntu and Windows, Python 3.12/3.13, mutation probe) green on #8 and #9
+once Actions billing was restored.
+
+**R35d (independent review before merge, 2026-11-30).** Codex could not review #9 (usage limit
+reached), so a fresh reviewer that had not seen my reasoning checked `c74cc69..c0bdbaa`. It
+confirmed the convex-combination argument (including `retention_weight` and data-dependent
+stopping), the characterisation of the deterministic class and every documented number. It also
+found, and R35d fixes, each with a regression test that fails on the old code:
+(1) `after_readings=True` was accepted for the prior, where no earlier innovation exists (now
+refused); the flag is documented as the *ex-ante* problem (limit and damage averaged over the data
+that led to the state). (2) An absolute tie tolerance of 1e-12 made the solver wrong when all
+variances are of order 1e-12 (STOP 2.5e-13 returned, optimum 1.15e-13), also in `solve_gaussian`;
+ties are now relative to the value scale, checked by a scale-invariance test at `c = 1e-12, 1e-6,
+1e6` (the registered grid reproduces unchanged). (3) Raw float comparison made a plan
+inadmissible at its own damage written as a decimal (`0.02 * 0.55 = 0.011000000000000001`);
+limits are now compared up to a few ulps. (4) A two-plan mix reported `delta + 1 ulp` as its
+damage; reported as `delta`. (5) The squash diagnosis also fired for heads older than the
+registration and for shallow clones; it now names those causes (this session's own clone is
+shallow and its chains pass, so "shallow" alone proves nothing). (6) Wording: "41.63 % better"
+read as the wrong direction; the best single plan is up to 41.63 % *above* the deterministic
+policy. Not changed, stated instead: the optimality of the deterministic class (no deterministic
+policy does better) rests on the proof; tests check its value against an independent rational
+computation of the same characterisation and its achievability by simulation. With a limit,
+the CLI key `optimal` holds a `GaussianRetentionResult`, not a `GaussianPlan` (no `sequence`).
 
 ## 11. Not checked
 
