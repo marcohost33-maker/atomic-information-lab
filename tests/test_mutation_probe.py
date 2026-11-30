@@ -54,3 +54,45 @@ def test_unknown_mutant_is_rejected():
 )
 def test_failure_classification(message, verdict):
     assert probe.classify(message) == verdict
+
+
+# ------------------------------------------------------------------ R36: sharded probe in CI
+@pytest.mark.parametrize("n", [1, 2, 3, 4, 7])
+def test_shards_are_disjoint_and_cover_the_catalogue(n):
+    shards = [probe.shard(k, n) for k in range(1, n + 1)]
+    flat = [m for s in shards for m in s]
+    assert len(flat) == len(set(flat)) and set(flat) == set(probe.MUTANTS)
+    assert shards == [probe.shard(k, n) for k in range(1, n + 1)]  # deterministic
+
+
+def test_ci_shards_are_balanced():
+    """No shard of the CI split carries more than 1.35 x the mean mutant cost."""
+    n = 4
+    loads = [sum(probe.mutant_cost(m) for m in probe.shard(k, n)) for k in range(1, n + 1)]
+    assert max(loads) <= 1.35 * sum(loads) / n, loads
+
+
+def test_every_suite_with_a_mutant_has_a_cost():
+    suites = {s for row in probe.MUTANTS.values() for s in row[4]}
+    assert suites <= set(probe.SUITE_COST), suites - set(probe.SUITE_COST)
+
+
+@pytest.mark.parametrize("bad", [(0, 4), (5, 4), (1, 0), (True, 4)])
+def test_invalid_shards_are_rejected(bad):
+    with pytest.raises(ValueError):
+        probe.shard(*bad)
+
+
+def test_ci_workflow_runs_every_shard():
+    import re
+
+    ci = (ROOT / ".github" / "workflows" / "ci.yml").read_text(encoding="utf-8")
+    shards = re.search(r"shard: \[([^\]]*)\]", ci).group(1)
+    n = int(re.search(r"--shard \$\{\{ matrix.shard \}\}/(\d+)", ci).group(1))
+    assert [int(x) for x in shards.split(",")] == list(range(1, n + 1))
+
+
+def test_readme_states_the_size_of_the_catalogue():
+    """README said 'thirteen mutants' while the catalogue had grown to 56 (found in R36)."""
+    readme = (ROOT / "README.md").read_text(encoding="utf-8")
+    assert f"{len(probe.MUTANTS)} mutants (" in readme

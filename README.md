@@ -561,8 +561,9 @@ would admit only readings that carry no information about `x − x0` (N-51). CLI
   z-scores (`|z| ≤ 5`; measured null 2.0–2.7, wrong stories 28–91). This is
   the only check that sees a consistent transcription error such as swapped
   rates.
-* **Reproducible mutation probe** (`scripts/mutation_probe.py`, its own CI job):
-  thirteen model, planner and retention mutants are applied to a copy of `src/`; each
+* **Reproducible mutation probe** (`scripts/mutation_probe.py`, four sharded CI jobs balanced by measured suite cost, `--shard K/N`):
+  56 mutants (model, planner, retention, identifiability, estimator, profile likelihood and the
+  Gaussian line; the count is pinned by a test) are applied to a copy of `src/`; each
   suite's verdict (`relation`, `guard`, `survives`) is compared with the
   expected one, after a green baseline and a check that the copy is what was
   imported. It records the limits too: M7 (swapped rates) survives the
