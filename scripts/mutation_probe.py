@@ -50,6 +50,9 @@ PROFILE = "tests/test_r31_policy_profile.py"
 PARETO = "tests/test_r31_design_pareto.py"
 PL_FILE = "atomic_information_lab/likelihood_profile.py"
 PL = "tests/test_r32_profile_likelihood.py"
+GAUSS_FILE = "atomic_information_lab/gaussian.py"
+GAUSS = "tests/test_r34_gaussian.py"
+R35 = "tests/test_r35_retention_mixture.py"
 
 # id: (file, old, new, what it breaks, {suite: expected verdict})
 MUTANTS = {
@@ -369,6 +372,90 @@ MUTANTS = {
         "(start projection, and the line search projects every value into the open domain), so removing one "
         "defence alone leaves the Codex case correct -- a documented limit of single-edit mutants (N-46)",
         {PL: "survives"},
+    ),
+    "M46_gauss_reference_reads_target": (
+        GAUSS_FILE,
+        "    return (0.0, 0.0, 1.0) if action.reads_reference else (0.0, 1.0, 1.0)",
+        "    return (0.0, 1.0, 1.0)",
+        "a Gaussian reference read sees the stored value instead of the offset alone (R34)",
+        {GAUSS: "relation"},
+    ),
+    "M47_gauss_backaction_ignored": (
+        GAUSS_FILE,
+        "    q = model.drift_var * action.backaction",
+        "    q = model.drift_var",
+        "back-action no longer speeds up the drift of the stored value (R34)",
+        {GAUSS: "relation"},
+    ),
+    "M48_gauss_no_stop_before_horizon": (
+        GAUSS_FILE,
+        "    options = [(terminal_loss(model, st), ())]  # STOP first: wins ties",
+        "    options = [(terminal_loss(model, st), ())] if h == 0 else []",
+        "the Gaussian planner must use its whole horizon (STOP removed) (R34)",
+        {GAUSS: "relation"},
+    ),
+    "M49_gauss_innovation_sign": (
+        GAUSS_FILE,
+        "        mean = tuple(mean[i] + k[i] * innov for i in range(3))",
+        "        mean = tuple(mean[i] - k[i] * innov for i in range(3))",
+        "Kalman mean update with the wrong sign; the covariances (and every planning figure) stay exact, "
+        "so only the oracle means and the generative simulation can see it (R34)",
+        {GAUSS: "relation"},
+    ),
+    "M50_gauss_lookahead_takes_last_action": (
+        GAUSS_FILE,
+        "        a = model.action(first[0])",
+        "        a = model.action(first[-1])",
+        "the receding-horizon rule executes the last action of its plan instead of the first (R34)",
+        {GAUSS: "relation"},
+    ),
+    "M51_gauss_state_det_unchecked": (
+        GAUSS_FILE,
+        "            or det < -tol * scale**3\n",
+        "",
+        "GaussianState accepts a matrix whose principal 1x1 and 2x2 minors are fine but whose "
+        "determinant is negative (R34b defect 3)",
+        {GAUSS: "relation"},
+    ),
+    "M52_gauss_table_default_names": (
+        GAUSS_FILE,
+        "        ref = fixed_plan(model, model_reference_plan(model, h))",
+        "        ref = fixed_plan(model, reference_plan(h))",
+        "the table's reference plan uses the default action names regardless of the catalogue (R34b defect 1); "
+        "caught as a guard: the unknown action name raises ValueError, exactly how the defect showed",
+        {GAUSS: "guard"},
+    ),
+    "M53_gauss_mixture_weight_swapped": (
+        GAUSS_FILE,
+        "    q = (d2 - delta) / (d2 - d1)  # weight of the plan with less damage",
+        "    q = (delta - d1) / (d2 - d1)  # weight of the plan with less damage",
+        "the two hull plans get each other's weight (R35): the mix misses the limit or the optimum; "
+        "caught as a guard by the result's own certificate (damage <= delta, duality gap 0)",
+        {R35: "guard"},
+    ),
+    "M54_gauss_hull_not_convex": (
+        GAUSS_FILE,
+        "                hull.pop()\n",
+        "                break\n",
+        "the lower hull keeps non-convex front points (R35): the mix interpolates between the wrong plans; "
+        "since R35b killed by relations (rational oracles) as well as by the certificate",
+        {R35: "relation"},
+    ),
+    "M55_gauss_shared_prefix_inverted": (
+        GAUSS_FILE,
+        "    while n < min(len(a), len(b)) and a[n] == b[n]:",
+        "    while n < min(len(a), len(b)) and a[n] != b[n]:",
+        "the shared prefix that lets the data replace the coin is computed wrongly (R35, N-53); since R35b "
+        "caught as a guard: the deterministic components then appear not to share a first reading",
+        {R35: "guard"},
+    ),
+    "M56_gauss_deterministic_groups_by_last_reading": (
+        GAUSS_FILE,
+        "            sub = _hull_at(_lower_hull([p for p in points if p[2][:1] == (a.name,)], tie), delta)",
+        "            sub = _hull_at(_lower_hull([p for p in points if p[2][-1:] == (a.name,)], tie), delta)",
+        "the best deterministic policy mixes plans that do not share their first reading (R35b): it would "
+        "need a coin before any data; caught as a guard by the shared-first-reading check",
+        {R35: "guard"},
     ),
 }
 _RELATION_PREFIXES = ("AssertionError", "assert ", "Failed: DID NOT RAISE")
