@@ -738,3 +738,300 @@ def test_r38_chain_negative_controls(tmp_path, broken):
         assert rep["all_pass"] and not failed, {k: v for k, v in rep["checks"].items() if not v["pass"]}
     else:
         assert not rep["all_pass"] and CONTROLS[broken] in failed, failed
+
+
+# ------------------------------------------------------------------ the outcome and what is said about it
+VERDICTS = {h: "CONFIRMED" for h in IDS} | dict.fromkeys(("H17", "H21", "H22", "H25"), "REFUTED")
+
+
+def _stated_probabilities():
+    """The probability stated for each prediction in the frozen part of the protocol."""
+    text = (ROOT / PROTOCOL).read_text(encoding="utf-8")
+    frozen = text[: text.index("\n## Deviations")]
+    out = {}
+    for line in frozen.splitlines():
+        cells = [c.strip() for c in line.strip().strip("|").split("|")]
+        if len(cells) == 4 and cells[0] in IDS:
+            out[cells[0]] = float(cells[3])
+    return out
+
+
+def test_stored_verdicts_are_the_documented_ones_and_the_forecasts_are_scored():
+    r = _stored()
+    assert {k: v["verdict"] for k, v in r["predictions"].items()} == VERDICTS
+    stated = _stated_probabilities()
+    assert list(stated) == IDS and all(0.0 < v < 1.0 for v in stated.values())
+    confirmed = {h: VERDICTS[h] == "CONFIRMED" for h in IDS}
+    assert sum(confirmed.values()) == 9
+    assert fsum(stated.values()) == pytest.approx(8.58, abs=1e-9)  # "8.6 expected confirmations"
+    brier = fsum((stated[h] - confirmed[h]) ** 2 for h in IDS) / len(IDS)
+    assert brier == pytest.approx(0.2167, abs=5e-5)  # documented as 0.217
+    assert fsum(v * (1.0 - v) for v in stated.values()) / len(IDS) == pytest.approx(0.2002, abs=5e-5)
+    # the two largest misses are H17 and H25, the two forecasts that were refuted against a majority probability
+    miss = sorted(IDS, key=lambda h: -((stated[h] - confirmed[h]) ** 2))
+    assert miss[:2] == ["H17", "H25"] and (stated["H17"], stated["H18"]) == (0.85, 0.45)
+    outcome = (ROOT / PROTOCOL).read_text(encoding="utf-8").split("\n## Outcome", 1)[1]
+    for h in IDS:
+        assert f"| {h} | {stated[h]:.2f} | {VERDICTS[h]} |" in outcome
+
+
+def test_results_support_the_statements_made_about_them():
+    """The figures quoted in README, FINDINGS (N-62 to N-68) and the outcome section of the protocol."""
+    r = _stored()
+    p, camp = r["predictions"], r["campaigns"]
+    d, e, f, g1, g2 = camp["D"]["settings"], camp["E"]["settings"], camp["F"]["settings"], camp["G1"], camp["G2"]
+    settings = r["setting"]["settings"]
+
+    # N-63: ahead in every setting at equal N, significant in nine
+    factors = list(p["H18"]["factors"].values())
+    assert min(factors) == pytest.approx(30.9, abs=0.05) and max(factors) == pytest.approx(1.1e9, rel=0.01)
+    tests = p["H17"]["tests"]
+    assert all(t["difference"] > 0 for t in tests.values())
+    assert {k: round(t["p_value"], 3) for k, t in tests.items() if not t["holm_rejected"]} == {
+        "s06": 0.193,
+        "s09": 0.042,
+        "s11": 0.017,
+    }
+    by_noise = sorted(range(12), key=lambda i: settings[i]["noise_factor"])
+    assert sorted(by_noise[:3]) == [6, 9, 11]  # "the three settings with the least noise"
+    assert all(x["bootstrap_minus_optimal_16"]["difference"] > 0 for x in d)
+    assert max(x["bootstrap_minus_optimal_16"]["p_value"] for x in d) == pytest.approx(6.3e-7, rel=0.01)
+
+    # N-64: comparable cost, 200 readings
+    cells = [x["cells"] for x in e]
+    ratio = [c["optimal-256"]["mse_current"] / c["discrete-64"]["mse_current"] for c in cells]
+    assert [float(f"{v:.2g}") for v in sorted(ratio)] == [
+        0.68,
+        1.1,
+        1.1,
+        7.2,
+        7.7,
+        18,
+        390,
+        940,
+        1100,
+        8000,
+        2.2e5,
+        2.8e6,
+    ]
+    assert ratio.index(min(ratio)) == 8 and (ratio[0], ratio[10]) == pytest.approx((1.13, 1.06), abs=0.005)
+    assert not settings[8]["anchored"] and settings[8]["k01"] + settings[8]["k10"] == pytest.approx(0.20, abs=0.005)
+    assert (settings[8]["bias_drift_var"], settings[8]["bias_ar"]) == pytest.approx((0.096, 0.93), abs=0.005)
+    assert [cells[8][c]["mse_current"] for c in ("discrete-64", "optimal-256", "bootstrap-256")] == pytest.approx(
+        [1.13e-3, 7.7e-4, 8.9e-4], rel=0.01
+    )
+    negative = {k: t["p_value"] for k, t in p["H21"]["tests"].items() if t["holm_rejected"] and t["difference"] < 0}
+    assert negative == pytest.approx(
+        {"optimal-256-minus-discrete-64/s08": 5.9e-27, "bootstrap-256-minus-discrete-64/s08": 4.4e-13}, rel=0.02
+    )
+    unrejected = {k: t["p_value"] for k, t in p["H21"]["tests"].items() if not t["holm_rejected"]}
+    assert unrejected == pytest.approx({"optimal-256-minus-discrete-64/s10": 0.14}, abs=0.005)
+    assert p["H21"]["positive_rejected_by_pair"] == dict(zip(PAIRS, (10, 11), strict=True))
+    assert [p["H22"]["pooled_z"][pair] for pair in PAIRS] == pytest.approx([2.87, 6.48], abs=0.005)
+    for pair, value in zip(PAIRS, (-3.0e-4, -2.3e-4), strict=True):
+        brier = e[8]["brier"][pair]
+        assert brier["difference"] == pytest.approx(value, rel=0.03)
+        assert abs(brier["difference"]) < 1.3 * brier["std_error"]
+    sub = e[8]["subset"]
+    assert (sub["mse_discrete_4096"], sub["mse_optimal_4096"]) == pytest.approx((1.3e-5, 5.5e-5), rel=0.02)
+    assert all(x["subset"]["mse_discrete_4096"] < x["subset"]["mse_optimal_4096"] for x in e)
+    assert (d[8]["mse_current"]["discrete-64"], d[8]["mse_current"]["optimal-64"]) == pytest.approx(
+        (4.1e-6, 3.5e-3), rel=0.02
+    )
+    slower = [
+        c[kind]["seconds_per_session"] / c["discrete-64"]["seconds_per_session"]
+        for c in cells
+        for kind in ("optimal-256", "bootstrap-256")
+    ]
+    assert 1.1 <= min(slower) and max(slower) < 1.5  # one machine, one run
+
+    # N-65: the tools carry over
+    assert max(abs(z) for z in p["H19"]["z"].values()) == pytest.approx(2.07, abs=0.005)
+    assert max(abs(z) for z in p["H20"]["z"].values()) == pytest.approx(2.98, abs=0.005)
+    rates = list(p["H26"]["rejection_rates"].values())
+    assert (min(rates), max(rates)) == (0.03, 0.0725) and fsum(rates) / 12 == pytest.approx(0.05, abs=1e-12)
+    every = [c[k]["check_rejection_rate"] for c in cells for k in E_CELLS] + [
+        x["reference"]["check_rejection_rate"] for x in e
+    ]
+    assert (min(every), max(every)) == (0.03, 0.075)
+
+    # N-66: two families, log-likelihood
+    gain = [x["subset"]["mse_optimal_256"] / x["subset"]["mse_optimal_4096"] for x in e]
+    assert (min(gain[:8]), max(gain[:8])) == pytest.approx((13.1, 19.3), abs=0.05)
+    assert (min(gain), max(gain)) == pytest.approx((13.1, 24.8), abs=0.05)
+
+    def loglik(cell, which, key):
+        return [cells[i][cell][f"loglik_error_{key}"] for i in which]
+
+    assert max(map(abs, loglik("discrete-64", ANCHORED, "mean"))) == pytest.approx(0.058, abs=5e-4)
+    assert max(loglik("discrete-64", ANCHORED, "sd")) == pytest.approx(0.354, abs=5e-4)
+    assert max(map(abs, loglik("discrete-64", ALL, "mean"))) == pytest.approx(0.078, abs=5e-4)
+    assert max(loglik("discrete-64", ALL, "sd")) == pytest.approx(0.443, abs=5e-4)
+    assert max(map(abs, loglik("optimal-256", ALL, "mean"))) == pytest.approx(0.084, abs=5e-4)
+    assert max(loglik("optimal-256", ALL, "sd")) == pytest.approx(0.377, abs=5e-4)
+    boot = loglik("bootstrap-256", ALL, "mean")
+    assert (max(boot), min(boot)) == pytest.approx((-0.12, -0.91), abs=0.005)
+    assert (min(loglik("bootstrap-256", ALL, "sd")), max(loglik("bootstrap-256", ALL, "sd"))) == pytest.approx(
+        (0.54, 2.02), abs=0.005
+    )
+    assert (min(loglik("discrete-16", ALL, "mean")), max(loglik("discrete-16", ALL, "sd"))) == pytest.approx(
+        (-0.66, 1.36), abs=0.005
+    )
+    for i in (0, 8, 10):  # the three noisy settings: optimal-256 at least as stable as discrete-64
+        assert cells[i]["optimal-256"]["loglik_error_sd"] < cells[i]["discrete-64"]["loglik_error_sd"]
+        assert abs(cells[i]["optimal-256"]["loglik_error_mean"]) < abs(cells[i]["discrete-64"]["loglik_error_mean"])
+
+    # N-67: the written bit
+    for cell, z, rejected, low, high in (("discrete-16", 16.9, 8, 0.48, 0.91), ("discrete-64", 11.2, 5, 0.004, 0.70)):
+        block = p["H27"]["cells"][cell]
+        assert block["pooled_z"] == pytest.approx(z, abs=0.05)
+        assert (block["positive_rejected"], block["negative_rejected"]) == (rejected, 0)
+        assert all(t["difference"] > 0 for t in block["tests"].values())
+        collapsed = [f[_s(i)][cell]["initial_collapsed_share"] for i in ANCHORED]
+        assert (min(collapsed), max(collapsed)) == pytest.approx((low, high), abs=0.005)
+    change = [x["reference"]["mean_abs_change_after_lag"] for x in e]
+    assert change[0] == pytest.approx(0.0193, abs=5e-5) and [i for i in ANCHORED if change[i] >= 0.01] == [0]
+    assert (min(change[1:8]), max(change[1:8])) == pytest.approx((5e-6, 0.0099), rel=0.1)
+    assert (change[8], change[10]) == pytest.approx((0.022, 0.062), abs=5e-4)
+    assert [i for i in range(8, 12) if change[i] >= 0.01] == [8, 10]
+
+    # N-68: not blind
+    growth = g1["late_over_early"]
+    assert (growth["ratio"], growth["low"], growth["high"]) == pytest.approx((0.90, 0.63, 1.27), abs=0.005)
+    blocks = g1["mse_current_by_block"]
+    assert (min(blocks), max(blocks)) == pytest.approx((1.6e-6, 3.0e-6), rel=0.02)
+    for name, figures in (
+        ("optimal-256-to-1024", (4.45, 3.71, 5.33)),
+        ("optimal-64-to-256", (4.19, 3.13, 5.61)),
+        ("bootstrap-64-to-256", (9.09, 7.16, 11.56)),
+        ("bootstrap-256-to-1024", (4.11, 3.54, 4.76)),
+    ):
+        factor = g2["mse_factors"][name]
+        assert (factor["ratio"], factor["low"], factor["high"]) == pytest.approx(figures, abs=0.005)
+
+
+# ------------------------------------------------------------------ post hoc description (not registered)
+POSTHOC = "docs/HYBRID_BLIND_POSTHOC.json"
+POSTHOC_COMMIT = "f9e6c47"
+
+
+def _posthoc():
+    return json.loads((ROOT / POSTHOC).read_text(encoding="utf-8"))
+
+
+def test_posthoc_file_is_labelled_exploratory_and_keeps_away_from_the_registered_seed():
+    r, script = _posthoc(), _load_script("hybrid_blind_posthoc")
+    assert r["status"] == script.STATUS == "exploratory, post hoc, not pre-registered"
+    assert r["scope"] == PARTICLE_SCOPE and r["provenance"]["dirty"] is False
+    assert r["provenance"]["git_head"].startswith(POSTHOC_COMMIT)
+    assert r["provenance"]["sha256_registered_results"] == hashlib.sha256((ROOT / RESULTS).read_bytes()).hexdigest()
+    st = r["setting"]
+    assert st["seed"] == script.SEED == 900039 != BASE_SEED
+    assert (st["tail_sessions"], st["exact_sessions"], st["particle_sessions"]) == (2000, 400, 100)
+    assert st["particle_numbers"] == [256, 1024, 4096] and st["readings"] == 200
+    # the four settings looked at are the ones with the largest registered change after the lag
+    change = [x["reference"]["mean_abs_change_after_lag"] for x in _stored()["campaigns"]["E"]["settings"]]
+    largest = sorted(sorted(ALL, key=lambda i: -change[i])[:4])
+    assert st["particle_settings"] == [_s(i) for i in largest] == ["s00", "s02", "s08", "s10"]
+    source = (ROOT / "scripts" / "hybrid_blind_posthoc.py").read_text(encoding="utf-8")
+    assert str(BASE_SEED) in source and 'base = results["setting"]["base_seed"]' in source  # only via the stored file
+
+
+def test_posthoc_tails_are_the_registered_sessions():
+    """The tail figures describe campaign D itself: the recomputed means are the stored ones."""
+    r, d = _posthoc(), _stored()["campaigns"]["D"]["settings"]
+    assert list(r["tails"]) == [_s(i) for i in ALL]
+    for i in ALL:
+        assert r["tails"][_s(i)]["mean"] == pytest.approx(d[i]["mse_current"]["optimal-16"], rel=1e-12)
+    script = _load_script("hybrid_blind_posthoc")
+    again = script.tails(_stored()["setting"]["settings"][6], BASE_SEED, 2000)  # from the current code
+    stored = r["tails"]["s06"]
+    assert again["mean"] == pytest.approx(stored["mean"], rel=1e-6)
+    assert again["share_of_largest_session"] == pytest.approx(stored["share_of_largest_session"], rel=1e-6)
+
+
+def test_posthoc_supports_the_statements_made_about_it():
+    r = _posthoc()
+    tails = r["tails"]
+    share = {k: v["share_of_largest_session"] for k, v in tails.items()}
+    assert [round(share[k], 2) for k in ("s06", "s09", "s11", "s05")] == [0.76, 0.38, 0.41, 0.24]
+    assert sorted(share, key=share.get)[-3:] == ["s09", "s11", "s06"]  # the three settings H17 did not reject
+    assert [float(f"{tails[k]['median']:.1g}") for k in ("s06", "s09", "s11")] == [3e-17, 2e-11, 9e-10]
+    assert all(tails[k]["median"] < 1e-9 for k in ("s06", "s09", "s11"))
+    assert tails["s05"]["share_of_largest_percent"] == pytest.approx(0.99, abs=0.005)
+
+    cells = {k: v["cells"] for k, v in r["reference_particles"].items()}
+
+    def change(setting):
+        return [cells[setting][f"discrete-{n}"]["mean_abs_change_after_lag"]["mean"] for n in (256, 1024, 4096)]
+
+    assert change("s00") == pytest.approx([0.038, 0.020, 0.0092], abs=5e-4)
+    assert change("s08") == pytest.approx([0.053, 0.020, 0.0086], abs=5e-4)
+    assert change("s02") == pytest.approx([0.013, 0.011, 0.0088], abs=5e-4)
+    assert change("s10") == pytest.approx([0.081, 0.067, 0.060], abs=5e-4)
+    best = cells["s00"]["discrete-4096"]["mean_abs_change_after_lag"]
+    assert best["std_error"] == pytest.approx(0.0013, abs=5e-5) and best["low"] < 0.01 < best["high"]  # undecided
+    final = [
+        r["reference_particles"][k]["mean_abs_difference_of_final_estimates"]["discrete-1024-against-discrete-4096"]
+        for k in ("s00", "s08", "s02", "s10")
+    ]
+    assert final == pytest.approx([0.018, 0.018, 0.004, 0.019], abs=5e-4)
+    for k in cells:
+        assert cells[k]["discrete-1024"]["collapsed_share"] == cells[k]["discrete-4096"]["collapsed_share"] == 0.0
+
+    exact = r["exact_lag"]
+    assert [k for k, v in exact.items() if v["checkable"]] == ["s00", "s02", "s03", "s06", "s07", "s08", "s11"]
+    for k, mean, se, after in (("s00", 0.0075, 0.0009, 6), ("s02", 0.0086, 0.0010, 6), ("s08", 0.0075, 0.0008, 7)):
+        iv = exact[k]["exact_mean_abs_change"]
+        assert (iv["mean"], iv["std_error"]) == pytest.approx((mean, se), abs=5e-5)
+        assert exact[k]["readings_after_lag"] == after
+    assert all(exact[k]["exact_mean_abs_change"]["mean"] < 0.002 for k in ("s03", "s06", "s07", "s11"))
+    for v in exact.values():
+        if v["checkable"]:  # on these plans the particle reference is as good as exact
+            assert v["reference_mean_abs_error_at_end"] < 3e-6
+            assert v["reference_mean_abs_change"] == pytest.approx(v["exact_mean_abs_change"]["mean"], abs=3e-6)
+
+    rho = r["ranks"]["spearman"]
+    assert rho["ratio_optimal_256_over_discrete_64"]["noise_factor"] == pytest.approx(-0.86, abs=0.005)
+    assert rho["ratio_optimal_256_over_discrete_64"]["short_plan_mse_discrete_16"] == pytest.approx(-0.91, abs=0.005)
+    assert len(rho["mse_discrete_64"]) == 10  # ten descriptors were looked at
+
+
+def test_posthoc_script_reruns_at_small_scale_and_its_ranks_are_reproduced():
+    script = _load_script("hybrid_blind_posthoc")
+    kw = {
+        "tail_settings": (6,),
+        "tail_sessions": 200,
+        "exact_settings": (0, 1),
+        "exact_sessions": 30,
+        "particle_settings": (0,),
+        "particle_sessions": 30,
+        "particle_numbers": (16, 64),
+        "repeat": 10,
+    }
+    a, b = script.run(**kw), script.run(**kw)
+    a.pop("provenance"), b.pop("provenance")
+    assert a == b and a["status"] == script.STATUS and a["setting"]["readings"] == 40
+    assert list(a["tails"]) == ["s06"] and list(a["reference_particles"]) == ["s00"]
+    assert a["exact_lag"]["s01"] == {"lag": 30, "readings": 18, "checkable": False}
+    lagged = a["exact_lag"]["s00"]
+    assert (lagged["lag"], lagged["readings"], lagged["readings_after_lag"]) == (11, 17, 6)
+    assert lagged["reference_mean_abs_error_at_end"] < 1e-4 and lagged["exact_mean_abs_change"]["mean"] > 0.0
+    # more particles: the ancestry estimate moves less after the lag (the effect the full run reports)
+    small, large = (
+        a["reference_particles"]["s00"]["cells"][f"discrete-{n}"]["mean_abs_change_after_lag"]["mean"] for n in (16, 64)
+    )
+    assert 0.0 < large < small
+    # the rank correlations need no run: recomputed from the registered file they are the stored ones
+    stored = _posthoc()["ranks"]
+    assert a["ranks"]["settings"] == stored["settings"] == 12
+    for figure, row in stored["spearman"].items():
+        assert a["ranks"]["spearman"][figure] == pytest.approx(row, abs=1e-12)
+    # helpers: plan prefix within the exact limit, rank correlation with ties
+    assert script.exact_prefix(("fast", "reference"), 3) == ("fast", "reference") * 3
+    assert script.exact_prefix(("fast", "fast", "precise", "reference"), 13)[-1] == "fast"
+    assert len(script.exact_prefix(("fast", "fast", "precise", "reference"), 13)) == 17
+    assert script.spearman([1, 2, 3, 4], [10, 20, 30, 40]) == pytest.approx(1.0)
+    assert script.spearman([1, 2, 3, 4], [4, 3, 2, 1]) == pytest.approx(-1.0)
+    assert script.spearman([1, 2, 2, 3], [1, 2, 2, 3]) == pytest.approx(1.0)
+    assert script.spearman([1, 2, 3, 4], [1, 3, 2, 4]) == pytest.approx(0.8)

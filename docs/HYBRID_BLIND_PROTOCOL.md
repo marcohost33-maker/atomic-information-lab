@@ -235,4 +235,49 @@ same seed and the same rules.
 
 ## Deviations
 
-(none yet)
+None. The run completed at its first attempt; no fix, no repetition.
+
+## Outcome (appended after the run; rules above unchanged)
+
+Run in a clean worktree at the registration commit `2c4d883` itself (`git_head` and `dirty` in
+the results file; 52 minutes on four cores). Results in `docs/HYBRID_BLIND_RESULTS.json`,
+committed alone in `ae4312c`. One run; no session and no setting added, dropped or re-drawn.
+
+**Nine of thirteen predictions CONFIRMED, four REFUTED** (H17, H21, H22, H25). The stated
+probabilities expected 8.6 confirmations; their Brier score is 0.217 (a constant 0.5 scores 0.25;
+a forecaster whose probabilities were exactly right would expect 0.200).
+
+| ID | Stated probability | Verdict | Figures |
+|---|---|---|---|
+| H17 | 0.85 | REFUTED | positive in all twelve settings, rejected by Holm in nine (ten required), negative and rejected in none; not rejected: settings 6, 9, 11 (p = 0.19, 0.042, 0.017) |
+| H18 | 0.45 | CONFIRMED | factor at least 10 in twelve of twelve settings (smallest 31, largest 1.1e9) |
+| H19 | 0.80 | CONFIRMED | largest \|z\| 2.07 of 72 (limit 3.8101) |
+| H20 | 0.93 | CONFIRMED | largest \|z\| 2.98 of 144 (limit 3.9782) |
+| H21 | 0.50 | REFUTED | positive and rejected in ten (optimal-256) and eleven (bootstrap-256) settings, but negative and rejected in two tests: in setting 8 `discrete-64` (1.13e-3) is less accurate than `optimal-256` (7.7e-4, p = 6e-27) and `bootstrap-256` (8.9e-4, p = 4e-13) |
+| H22 | 0.55 | REFUTED | pooled z 2.87 (optimal-256 minus discrete-64; 3 required) and 6.48 (bootstrap-256 minus discrete-64) |
+| H23 | 0.60 | CONFIRMED | MSE(optimal-256) / MSE(optimal-4096) between 13.1 and 19.3 in the eight settings (6 required; the Monte Carlo rate predicts 16) |
+| H24 | 0.50 | CONFIRMED | largest \|mean\| 0.058, largest standard deviation 0.354 (limits 0.1 and 0.5) |
+| H25 | 0.60 | REFUTED | setting 0: 0.0193 (limit 0.01); the other seven between 0.000005 and 0.0099 |
+| H26 | 0.85 | CONFIRMED | rejection rates 0.030 to 0.0725 (12 to 29 of 400 sessions; limit 0.0827) |
+| H27 | 0.80 | CONFIRMED | pooled z 16.9 (discrete-16) and 11.2 (discrete-64); positive and rejected in eight and five settings, negative and rejected in none |
+| H28 | 0.55 | CONFIRMED | late / early = 0.90, interval 0.63 to 1.27 |
+| H29 | 0.60 | CONFIRMED | 4.45, interval 3.71 to 5.33 |
+
+Reported without a prediction, and needed to read the verdicts:
+
+* The four settings without reference readings would have passed H23 (factors 13.5 to 24.8) and
+  H24 (largest |mean| 0.078, largest standard deviation 0.443); two of them would have failed
+  H25 (0.022 in setting 8, 0.062 in setting 10).
+* MSE(optimal-256) / MSE(discrete-64) against the reference on 200 readings ranges from 0.68
+  (setting 8) over 1.06 and 1.13 (settings 10 and 0) to 2.8e6 (setting 11).
+* Bootstrap minus optimal at N = 16 on the short plan is positive in all twelve settings
+  (largest p = 6e-7). G2: the factor of the optimal proposal from 64 to 256 particles is 4.19
+  (3.13 to 5.61); bootstrap 9.09 (7.16 to 11.56) and 4.11 (3.54 to 4.76).
+* Setting 7, `discrete-64`, short plan: the mixture of that plan has 64 components, so the filter
+  is the exact filter there (every likelihood ratio is exactly 1, z = 0 by the rule for a zero
+  standard error).
+
+What the refutations mean, what a look at them after the run added (`scripts/hybrid_blind_posthoc.py`,
+exploratory, not registered -- in particular that the measure of H25 depends on the number of
+particles of the reference), and the self-critique: `docs/FINDINGS.md`, section 12, findings
+N-62 to N-68.

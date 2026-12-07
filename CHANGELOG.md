@@ -5,6 +5,35 @@ Changelog; versioning: SemVer.
 
 ## [Unreleased]
 
+### Added -- R38: blind follow-up of the hybrid line on twelve drawn settings
+- `paired.py`: `ratio_of_means` / `MeanRatio` (factor between two means of paired positive
+  quantities with a delta-method interval on the logarithm, sessions as units); public exports.
+- Pre-registered blind run: `docs/HYBRID_BLIND_PROTOCOL.md` and `scripts/hybrid_blind.py`
+  committed before the run (`2c4d883`), results `docs/HYBRID_BLIND_RESULTS.json` (`ae4312c`).
+  Twelve settings drawn by rule from a seed fixed with the rules (eight with, four without
+  reference readings); campaigns D (10 readings, exact reference), E (200 readings), F (2000
+  readings), G1 and G2 (R37 setting, not blind). H17-H29 with stated probabilities: nine
+  confirmed, four refuted (H17, H21, H22, H25). The runner also offers `--replay-r37` (29 stored
+  R37 figures bit for bit), `--structure-only` (a dry run that prints no figure) and
+  `--settings`.
+- `scripts/verify_preregistration.py --chain r38` (settings digest recomputed; session counts
+  and number of settings per campaign); `--chain all` and CI include it. A malformed results
+  file now fails the setting check instead of raising.
+- `scripts/hybrid_blind_posthoc.py`, `docs/HYBRID_BLIND_POSTHOC.json`: exploratory description
+  of the refuted predictions (post hoc, not registered).
+- Tests: `tests/test_r38_ratio.py`, `tests/test_r38_runner.py`, `tests/test_r38_results.py`;
+  mutants M82-M84 (84 in total).
+- Findings N-62 to N-68 (FINDINGS section 12): at equal `N` the discrete filter is ahead in
+  every drawn setting, but at comparable cost its advantage is not uniform and is reversed in
+  one setting without reference readings; likelihood estimate, pairing identity and predictive
+  check hold across the region; the written bit needs a fixed lag with the discrete filter too;
+  a particle filter is not a reference for the written bit (the measure of H25 depends on the
+  particle number of the reference).
+
+### Changed -- R38
+- R37 note: the cross-family review listed as pending is recorded as what took place -- an
+  automated Codex code review of pull request #11 at `d38da23` without findings.
+
 ### Added -- R37: hybrid line, particle filters for long sequences, session-paired statistics (roadmap R14/P1)
 - `hybrid.py`: switching linear-Gaussian model (stored bit with back-action, written bit, drifting
   sensor offset, target and reference readings). `exact_filter` (Gaussian mixture, one Kalman
