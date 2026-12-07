@@ -919,12 +919,19 @@ def _posthoc():
     return json.loads((ROOT / POSTHOC).read_text(encoding="utf-8"))
 
 
+def _committed_bytes(path):
+    """The bytes of a text file as committed, whatever the checkout did to its line endings: a
+    Windows checkout with ``core.autocrlf`` turns LF into CRLF, and a hash on record is a hash of
+    the committed bytes."""
+    return (ROOT / path).read_bytes().replace(b"\r\n", b"\n")
+
+
 def test_posthoc_file_is_labelled_exploratory_and_keeps_away_from_the_registered_seed():
     r, script = _posthoc(), _load_script("hybrid_blind_posthoc")
     assert r["status"] == script.STATUS == "exploratory, post hoc, not pre-registered"
     assert r["scope"] == PARTICLE_SCOPE and r["provenance"]["dirty"] is False
     assert r["provenance"]["git_head"].startswith(POSTHOC_COMMIT)
-    assert r["provenance"]["sha256_registered_results"] == hashlib.sha256((ROOT / RESULTS).read_bytes()).hexdigest()
+    assert r["provenance"]["sha256_registered_results"] == hashlib.sha256(_committed_bytes(RESULTS)).hexdigest()
     st = r["setting"]
     assert st["seed"] == script.SEED == 900039 != BASE_SEED
     assert (st["tail_sessions"], st["exact_sessions"], st["particle_sessions"]) == (2000, 400, 100)

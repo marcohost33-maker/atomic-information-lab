@@ -34,6 +34,11 @@ Changelog; versioning: SemVer.
 - R37 note: the cross-family review listed as pending is recorded as what took place -- an
   automated Codex code review of pull request #11 at `d38da23` without findings.
 
+### Fixed -- R38
+- `tests/test_r38_results.py` hashed the results file as checked out; a Windows checkout converts
+  its line endings, so the test of the post hoc provenance failed there (CI, `de45240`). It now
+  hashes the committed bytes. The failure was reproduced on Linux with a CRLF checkout.
+
 ### Added -- R37: hybrid line, particle filters for long sequences, session-paired statistics (roadmap R14/P1)
 - `hybrid.py`: switching linear-Gaussian model (stored bit with back-action, written bit, drifting
   sensor offset, target and reference readings). `exact_filter` (Gaussian mixture, one Kalman
