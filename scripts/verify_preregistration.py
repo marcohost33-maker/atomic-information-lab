@@ -1,14 +1,15 @@
 """Check the evidence chain of a pre-registered run from git history alone (R30, AIL-03 / AIL4-04).
 
 Usage:
-    python scripts/verify_preregistration.py [--repo DIR] [--chain r29|r33|r34|all] [--head REV]
+    python scripts/verify_preregistration.py [--repo DIR] [--chain r29|r33|r34|r37|all] [--head REV]
     python scripts/verify_preregistration.py [--repo DIR] [--prereg COMMIT] [--head REV]   (R29 files)
 
-Chains (R34b): ``r29`` (default; protocol ``docs/ESTIMATOR_PROTOCOL.md`` registered in
-``1097c2d``), ``r33`` (``docs/PL_FALSIFICATION_PROTOCOL.md``, runner registered in ``01048a6``)
-and ``r34`` (``docs/GAUSSIAN_PROTOCOL.md``, registered in ``f1eb353``); ``all`` checks every
-chain. C5 is chain-specific; for ``r33`` it is not implemented and listed under ``not_checked``
-instead of being counted as a pass. Prints a JSON report and exits 0 only if every check passes.
+Chains (R34b, R37): ``r29`` (default; protocol ``docs/ESTIMATOR_PROTOCOL.md`` registered in
+``1097c2d``), ``r33`` (``docs/PL_FALSIFICATION_PROTOCOL.md``, runner registered in ``01048a6``),
+``r34`` (``docs/GAUSSIAN_PROTOCOL.md``, registered in ``f1eb353``) and ``r37``
+(``docs/HYBRID_PROTOCOL.md``, registered in ``4d37fd3``); ``all`` checks every chain. C5 is
+chain-specific; for ``r33`` it is not implemented and listed under ``not_checked`` instead of
+being counted as a pass. Prints a JSON report and exits 0 only if every check passes.
 
 What git can show, and is checked here:
 
@@ -165,6 +166,65 @@ def r34_results_setting(results: dict) -> dict:
     return {"grid": grid, "horizon": results["horizon"], "points": len(rows), "distinct_points": len(points)}
 
 
+R37_ROWS = {
+    "base_seed": ("base seed", int),
+    "sessions_a": ("sessions campaign A", int),
+    "sessions_b": ("sessions campaign B", int),
+    "sessions_c": ("sessions campaign C", int),
+    "readings_short": ("readings short plan", int),
+    "readings_long": ("readings long plan", int),
+    "lag": ("fixed lag", int),
+    "level": ("level of the predictive check", float),
+}
+
+
+def r37_protocol_setting(text: str) -> dict:
+    """Seed, session counts, plan lengths, lag and level of the R37 protocol (frozen part)."""
+    frozen = _frozen(text)
+    if frozen is None:
+        raise ValueError("protocol has no '## Deviations' heading")
+    out = {}
+    for key, (label, kind) in R37_ROWS.items():
+        m = re.search(rf"^\| {re.escape(label)} \| ([^|]+) \|$", frozen, flags=re.MULTILINE)
+        if not m:
+            raise ValueError(f"protocol setting row not found: {label}")
+        out[key] = kind(m.group(1).strip())
+    return out
+
+
+def r37_results_setting(results: dict) -> dict:
+    """The same quantities as the runner recorded them, plus what each campaign says it ran."""
+    st, camp = results["setting"], results["campaigns"]
+    return {
+        "base_seed": st["base_seed"],
+        "sessions_a": st["sessions"]["A"],
+        "sessions_b": st["sessions"]["B"],
+        "sessions_c": st["sessions"]["C"],
+        "readings_short": len(st["short_plan"]),
+        "readings_long": len(st["long_plan_cycle"]) * st["long_plan_repeat"],
+        "lag": st["lag"],
+        "level": st["level"],
+        "scale": st["scale"],
+        "ran_sessions": [camp[c]["sessions"] for c in ("A", "B", "C")],
+        "ran_readings": [camp[c]["readings"] for c in ("A", "B", "C")],
+        "predictions": sorted(results["predictions"], key=lambda k: int(k[1:])),
+    }
+
+
+def _c5_r37(proto_pre: str | None, results_text: str | None) -> dict:
+    want = r37_protocol_setting(proto_pre or "")
+    got = r37_results_setting(json.loads(results_text or "{}"))
+    return {
+        "pass": all(got[k] == v for k, v in want.items())
+        and got["scale"] == 1.0
+        and got["ran_sessions"] == [want["sessions_a"], want["sessions_b"], want["sessions_c"]]
+        and got["ran_readings"] == [want["readings_short"], want["readings_long"], want["readings_long"]]
+        and got["predictions"] == [f"H{i}" for i in range(1, 17)],
+        "protocol": want,
+        "results": got,
+    }
+
+
 def _c5_r29(proto_pre: str | None, results_text: str | None) -> dict:
     want = protocol_setting(proto_pre or "")
     got = results_setting(json.loads(results_text or "{}"))
@@ -206,6 +266,12 @@ CHAINS = {
         "protocol": "docs/GAUSSIAN_PROTOCOL.md",
         "results": "docs/GAUSSIAN_GRID_RESULTS.json",
         "setting": _c5_r34,
+    },
+    "r37": {
+        "prereg": "4d37fd3",
+        "protocol": "docs/HYBRID_PROTOCOL.md",
+        "results": "docs/HYBRID_RESULTS.json",
+        "setting": _c5_r37,
     },
 }
 

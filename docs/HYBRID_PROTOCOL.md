@@ -162,3 +162,31 @@ jump, and the run time per session of every filter (machine-dependent).
 ## Deviations
 
 (none yet)
+
+## Outcome (appended after the run; rules above unchanged)
+
+Run at `ba24cec` on a clean tree: a descendant of the registration commit `4d37fd3` in which the
+protocol, the runner, `hybrid.py`, `paired.py` and their tests are byte-identical (the commit in
+between adds the CLI, exports and mutants). Results in `docs/HYBRID_RESULTS.json`. One run; no
+session added, dropped or re-drawn. The same runner re-run at `4d37fd3` itself gives the same
+number in every field except the run times (`docs/HYBRID_RESULTS_AT_REGISTRATION.json`).
+
+All sixteen predictions CONFIRMED. As stated under "What was seen before registration", none of
+them was blind.
+
+* A: H1 (optimal - discrete +4.0e-3, +1.3e-3, +4.1e-4 at N = 16, 64, 256; bootstrap - optimal
+  +2.7e-2 at N = 16; largest p-value 0.022, all rejected by Holm); H2 (factors 11.5, 5.8, 3.1,
+  3.2); H3 (largest |z| 1.19); H4 (largest |z| 1.75).
+* B: H5 (ratios 0.986 to 1.007); H6 (upper interval ends 0.0051 to 0.0065); H7 (+0.0187,
+  +0.0035); H8 (z = -2.16 and +0.42); H9 (+0.070, +0.025); H10 (+0.0008, interval -0.0005 to
+  +0.0020); H11 (0.00033).
+* C: H12 (0.030, 0.035, 0.0325; limit 0.0827); H13 (1.00, 0.985, 0.9075); H14 (0.365, 0.0525);
+  H15 (+0.0044, +0.043, +0.0084); H16 (+0.0150, p = 5e-17).
+
+Seen in the figures reported without a prediction and not covered by any rule above: the error
+of the discrete filter against the reference grows from the first to the last quarter (N = 64:
+1.1e-7 to 2.3e-6), far below the margin of H6; against the reference the fixed-lag estimate of
+the written bit is closer for the discrete filter too (N = 64: 4.9e-4 against 4.1e-7), which the
+margin of H10 does not resolve; the log-likelihood of bootstrap-16 lies 18.4 below the reference
+on average. An exploratory run on 2000 readings follows these up (`scripts/hybrid_long_run.py`,
+not registered). Findings N-54 to N-61 in `docs/FINDINGS.md`, section 11.

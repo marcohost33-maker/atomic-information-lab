@@ -274,7 +274,80 @@ policy does better) rests on the proof; tests check its value against an indepen
 computation of the same characterisation and its achievability by simulation. With a limit,
 the CLI key `optimal` holds a `GaussianRetentionResult`, not a `GaussianPlan` (no `sequence`).
 
-## 11. Not checked
+## 11. R37 hybrid line: particle filters for long sequences, session-paired (2026-12-07, same-family; cross-family review pending)
+
+Roadmap R14/P1. Module `hybrid.py`, statistics `paired.py`, oracle `tests/_hybrid_oracle.py`,
+simulation `tests/_hybrid_sim.py`, their tests, protocol `docs/HYBRID_PROTOCOL.md` and runner
+`scripts/hybrid_campaigns.py` were committed together in `4d37fd3` before any campaign run. The
+registered run happened at `ba24cec` on a clean tree (CLI, exports and mutants added in between;
+all eight registered files byte-identical, `verify_preregistration.py --chain r37`); results
+`docs/HYBRID_RESULTS.json` in `4a2f122`. External time anchor (GitHub activity log of the branch,
+not commit dates): the branch was created with `ba24cec` at 2026-12-07T00:44:18Z, before the run
+started; the results commit was pushed at 06:14:32Z. What no log can show is that no number of
+the registered seed was seen before the rules were written; the protocol states it, and the
+re-run at the registration commit (below) shows that the stored numbers are what the registered
+code produces.
+
+**What this registration is worth.** All sixteen predictions were confirmed, and none was blind.
+The protocol lists what had been seen: pilots, and two dry runs of the runner at 8 % and 5 % of
+the session counts with other seeds, in which thirteen rules held, two were narrowed before
+registration (H1, H6) and one was not yet significant (H9). The registered run is a replication
+with fixed rules at twelve times the size, not a test of blind hypotheses. Sixteen out of sixteen
+is what such a design makes likely; it carries less weight than rules that were never tried
+before their registration. Two rules had margins that turned out too coarse to see effects the
+unpredicted figures show (H6, H10; see N-58, N-59).
+
+| ID | Finding | Verdict | Evidence |
+|---|---|---|---|
+| N-54 | The unified model the R1–R12 report listed as missing has an exact filter. Stored bit `x` with back-action and written bit `x0` (discrete line), drifting sensor offset `b` (Gaussian line), target reading `x + b + noise`, reference reading `b + noise`. Given the bit path the offset is linear-Gaussian with a variance that does not depend on the path, so the posterior is a finite mixture keyed by `(x0, x, mean)`: `2^(targets + 1)` components, twice that directly after a reference reading; the limit of 32 768 is reached after 14 target readings. "Exact" therefore ends where "long" begins; beyond it this repository has only Monte Carlo estimates. | CONFIRMED (model-internal) | oracle without a Kalman recursion and without the package (every bit path, one multivariate normal per path, own matrix exponential and Cholesky): estimates, log-likelihood and predictive distribution values within 1e-9, two parameter sets, three plans; three exact limits on long sequences (known offset = four-state hidden Markov model, frozen bit, reference readings only); label swap; sessions against a simulation written from the verbal model, calibration of the exact posterior on those sessions, two wrong stories detected |
+| N-55 | Among Rao-Blackwellised particle filters for this model the one that does not sample the bit is more accurate by orders of magnitude. Short plan, squared error of `P(x = 1)` against the exact filter at `N` = 16 / 64 / 256: bootstrap 3.1e-2 / 2.7e-3 / 4.6e-4, optimal proposal 4.0e-3 / 1.3e-3 / 4.1e-4, discrete (Fearnhead-Clifford) 8.5e-7 / 2.9e-11 / 0. Paired differences optimal − discrete +4.0e-3, +1.3e-3, +4.1e-4 and bootstrap − optimal +2.7e-2 at `N` = 16 (H1, Holm, largest p = 0.022). On 200 readings at comparable run time: discrete-64 2.8e-6 against the reference, optimal-256 2.3e-4, bootstrap-256 2.6e-4. Convergence factors per fourfold `N`: 11.5, 5.8 (bootstrap), 3.1, 3.2 (optimal); bound 2.5 (H2); no interval on the factors was registered, so "3.1 instead of 4" is not a tested statement. Not predicted: the proposal effect is +1.4e-3 at `N` = 64 (p = 0.049, unadjusted) and not measurable at `N` = 256 (+4.6e-5 ± 1.9e-4). Scope: one model, one parameter set, a two-valued hidden bit -- the case the discrete filter was designed for. | H1, H2, H7 CONFIRMED | `docs/HYBRID_RESULTS.json`, campaigns A and B; the test recomputes the `N` = 16 cells of campaign A from all 2000 sessions |
+| N-56 | The likelihood estimate of every filter is unbiased on the short plan (H3: mean ratio to the exact likelihood within 1.2 standard errors of 1 in nine cells; also tested with 8 particles and three resampling schemes). Not predicted, and the practical limit of that property: on 200 readings the log-likelihood lies below the reference by 18.4 ± 12.8 (mean ± standard deviation over sessions) for bootstrap-16, 1.9 ± 2.7 for bootstrap-64, 0.36 ± 0.90 for bootstrap-256, 0.11 ± 0.47 for optimal-256 and 0.0012 ± 0.067 for discrete-64; on 2000 readings (exploratory) bootstrap-256 lies 2.5 ± 2.7 below and discrete-64 0.001 ± 0.18 above. An unbiased likelihood does not give a usable log-likelihood when its relative variance is large. | H3 CONFIRMED; the log-likelihood figures are descriptive | same file, `cells.*.loglik_error_*`; `docs/HYBRID_LONG_RUN.json` |
+| N-57 | Pairing by session measures accuracy without a reference. For a binary `X`, exact posterior probability `p` and filter output `q`: `E[(X − q)² \| data] = p(1 − p) + (p − q)²`, so the Brier difference of two filters on the same sessions estimates the difference of their squared errors against the exact posterior. Against the exact filter the per-session identity gap is within 1.75 standard errors of zero in nine cells (H4). On 200 readings the Brier differences +0.0187 (bootstrap-16 − optimal-16) and +0.0035 (optimal-16 − discrete-16) are both Holm-significant (H7) and agree with the differences of squared errors against the reference, +0.0195 and +0.0035 (H8: gaps −2.16 and +0.42 standard errors, limit 3.5). The −2.16 is the largest standardised deviation of the run among the "within 3.5" rules (two tests in H8; unadjusted p = 0.03); the reference there is itself a particle filter. | H4, H7, H8 CONFIRMED | same file; `tests/test_r37_paired.py` checks the identity against the exact filter independently |
+| N-58 | The sampled filters do not degenerate in the current bit: effective sample size in the last quarter over the first quarter 0.986 to 1.007 (H5), and no filter with `N` ≥ 64 gets worse along 200 readings by the registered margin (H6: Brier, quarter 4 minus quarter 2, upper interval ends 0.0051 to 0.0065 < 0.01). Two qualifications from the unpredicted figures. (1) The differences are +0.002 to +0.003 in every cell including discrete-256, i.e. common to all filters and a property of the 500 sessions; a margin of 0.01 on a Brier score cannot resolve filter errors of order 1e-4 or below. (2) Against the reference the error of the discrete filter does grow from the first to the last quarter (`N` = 16 / 64 / 256: 7.2e-6 to 1.0e-4, 1.1e-7 to 2.3e-6, 1.2e-9 to 8.8e-8); part of that is the start, where the filter is exact until the mixture exceeds `N`. For the discrete filter the effective sample size is 2 to 6 by construction and is not a quality measure. | H5, H6 CONFIRMED; H6's margin too coarse for the discrete filter | same file, campaign B |
+| N-59 | The estimate of the written bit taken from the particle ancestry degenerates, and a fixed lag repairs it. After 200 readings it is exactly 0 or 1 in 92 / 90 / 74 % of the sessions (bootstrap, `N` = 16 / 64 / 256) and 83 / 54 / 22 % (optimal); freezing the estimate after 16 readings lowers the Brier score by 0.070 (bootstrap-64) and 0.025 (optimal-64), both Holm-significant (H9), while the reference's own probability moves by 0.00033 on average after reading 16 (H11). For discrete-64 the difference is +0.0008 [−0.0005, +0.0020], inside ±0.005 (H10). **H10 must not be read as immunity:** its margin was coarse. Against the reference the frozen estimate is closer for the discrete filter too (`N` = 64: 4.9e-4 against 4.1e-7; `N` = 16: 8.0e-3 against 7.1e-5, 36 % collapsed), and after 2000 readings (exploratory) 35 % of the discrete-64 sessions have collapsed. Consequence: report the written bit with `fixed_lag_initial` for every filter; the CLI prints both. | H9, H10, H11 CONFIRMED; H10 holds only at this length and margin | same file; `docs/HYBRID_LONG_RUN.json` |
+| N-60 | A model check from the readings alone has a level, power, and blind spots that cost accuracy. `predictive_check` (mean, spread and lag-one dependence of the normal scores of the predictive distribution values, plus the most extreme single value; Bonferroni) at level 0.05, 400 sessions of 200 readings per scenario, filter always with the default model: rejection 3.0 / 3.5 / 3.25 % under the model (discrete-64, optimal-256, bootstrap-256; H12), 100 % with ten times the offset drift, 98.5 % with twice the noise variance, 90.75 % after an offset jump of 1.5 (H13) -- and 36.5 % with three times faster bit dynamics, 5.25 % after an offset jump of 0.5 (H14, predicted as weaknesses). The undetected departures are not harmless: the default filter loses +0.0044 Brier against a filter knowing the faster dynamics (+0.043 for the drift, +0.0084 for the noise; H15), and the small jump costs +0.0150 over the twenty readings after it (p = 5e-17, H16; the large jump +0.103). Not rejecting confirms nothing. | H12–H16 CONFIRMED | same file, campaign C; level and power of the check are also tested on exact filters in `tests/test_r37_paired.py` |
+| N-61 | Exploratory, post hoc, not registered (written after the results above were seen; own seed 900006; 40 sessions of 2000 readings; clean tree at `3f789af`). Per block of 200 readings the squared error of the current bit against `discrete-1024` shows no significant growth for any filter: last block minus second block +1.8e-6 ± 2.4e-6 (discrete-64), +1.3e-4 ± 1.1e-4 (discrete-16), −5.4e-5 ± 4.6e-5 (optimal-256), −5.0e-5 ± 6.8e-5 (bootstrap-256). The block means of discrete-64 rise from about 1e-6 to 3e-6 over the run (second half minus blocks 2 to 5: +9.5e-7 ± 6.5e-7, p = 0.14): slow growth is neither shown nor excluded by 40 sessions. Effective sample size flat (optimal-256 188 to 191, bootstrap-256 172 to 173). The reference is calibrated over the whole run (Brier minus expected Brier −0.0006 ± 0.0005). Under the model the predictive check rejects 2 of 40 sessions for the reference, discrete-64, optimal-256 and bootstrap-256, and 3 of 40 for discrete-16; with 40 sessions this is compatible with the level and with a rate up to about 0.17. Ancestry of the written bit collapsed in 35 % (discrete-64), 82.5 % (discrete-16), 70 % (optimal-256), 92.5 % (bootstrap-256). | post hoc | `scripts/hybrid_long_run.py`, `docs/HYBRID_LONG_RUN.json`; the test checks the stored claims and re-runs the script at a small scale |
+
+**Reproduction.** The runner re-run at the registration commit `4d37fd3` itself (clean worktree,
+same machine, Python 3.13.18) reproduces every number of `docs/HYBRID_RESULTS.json`: 456 of 466
+stored values are bit-identical, the other ten are the run times
+(`docs/HYBRID_RESULTS_AT_REGISTRATION.json`; compared by a test). This settles that the commit
+between registration and run, which changed `__init__.py` and `__main__.py`, changed no number.
+The test suite recomputes three cells of campaign A (all 2000 sessions) on every platform of the
+CI matrix with a relative tolerance of 1e-6; campaigns B and C are not recomputed in the suite
+(eight minutes).
+
+**Self-critique (same day, before the pull request).** (1) Every prediction had been seen; the
+protocol says so, and the weight above follows from it. (2) H6 and H10 were written as
+non-inferiority margins on Brier scores (0.01 and 0.005) while the discrete filter's errors are
+of order 1e-6; the margins could not have been failed by the effects that the reference-based
+figures then showed. A sharper rule would have used the squared error against the reference.
+(3) The reference of campaign B is the same algorithm as the best candidate with more particles;
+agreement between them says less than agreement with a different method would. The exact filter
+(campaign A) and the reference-free Brier differences (H7) do not have this weakness. (4) All
+power figures of N-60 belong to one size of each departure and one plan; they are examples, not
+a power curve. (5) The run times are from one machine and one run each. (6) DOIs of the cited
+papers were confirmed in publisher and index records found by web search; doi.org and the
+CrossRef API were not reachable from the session (HTTP 403 at the network proxy), so no DOI was
+resolved directly.
+
+Mutants M57–M81, each with the expected verdict `relation`. Seventeen in `hybrid.py`: reference
+reading sees the bit, offset variance not reduced, drift coefficient not squared, bit rates
+swapped, predictive value not standardised, merge forgets the written bit, exact limit not
+enforced, optimal resampling keeps the old weights or doubles its threshold, systematic draw
+fixed, bootstrap weight ignores the drawn bit, optimal weight without the predictive density,
+resampling rule inverted, flat prior weights, fixed lag off by one, generator reads the written
+bit, generator offset does not drift. Eight in `paired.py`: population standard error, Holm
+without step-down or without stopping, check without Bonferroni, variance score without the
+cube root, serial score at lag zero, one-sided extreme value, absolute instead of squared error.
+
+Not checked in R37: planning (which reading to take next, when to stop) in the hybrid model;
+estimation of its parameters; smoothers for the written bit other than the fixed lag; other
+plans, parameter sets or more than two bit states; a power curve of the predictive check;
+bit-identical results across operating systems (the suite uses tolerances); sequences beyond
+2000 readings; any instrument.
+
+## 12. Not checked
 
 R6 figures, rounds R1–R7, the literature list of the earlier report, any
 statement about other projects, Python < 3.12.
