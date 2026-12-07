@@ -580,7 +580,8 @@ twelve times the size with fixed rules, one run, nothing dropped or re-drawn.
 * **The discrete filter is more accurate by orders of magnitude** (H1, H7; N-55). Short plan,
   squared error of `P(x = 1 | readings)` against the exact filter at `N` = 16 / 64 / 256:
   bootstrap 3.1e-2 / 2.7e-3 / 4.6e-4, optimal proposal 4.0e-3 / 1.3e-3 / 4.1e-4, discrete
-  8.5e-7 / 2.9e-11 / 0 (with 256 particles nothing is discarded on this plan). On 200 readings
+  8.5e-7 / 2.9e-11 / 0 (with 256 particles the mixture of this plan is never cut before an
+  estimate is taken). On 200 readings
   at comparable cost (run times of one machine): discrete-64 (36 ms per session) 2.8e-6 against
   the reference, optimal-256 (47 ms) 2.3e-4, bootstrap-256 (41 ms) 2.6e-4 -- eighty to
   ninety-five times smaller. The proposal

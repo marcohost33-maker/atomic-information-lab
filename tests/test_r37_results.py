@@ -434,12 +434,32 @@ def _fabricate(tmp, steps):
         for rel, text in files.items():
             path = tmp / rel
             path.parent.mkdir(parents=True, exist_ok=True)
-            path.write_text(text, encoding="utf-8")
+            path.write_bytes(text.encode("utf-8"))  # byte for byte: no newline translation on Windows
         subprocess.run(["git", "-C", str(tmp), "add", "-A"], check=True, env=env)
         subprocess.run(["git", "-C", str(tmp), "commit", "-q", "-m", "s"], check=True, env=env)
         out = subprocess.run(["git", "-C", str(tmp), "rev-parse", "HEAD"], capture_output=True, text=True, env=env)
         shas.append(out.stdout.strip())
     return shas
+
+
+@pytest.mark.skipif(shutil.which("git") is None, reason="needs git")
+def test_r37_chain_does_not_depend_on_the_line_endings_of_the_protocol(tmp_path):
+    """A protocol committed with CRLF line endings (a Windows checkout without conversion) carries
+    the same setting. Found by the Windows CI job: the first parser anchored its rows with ``$``."""
+    vp = _load_verifier()
+    text = (ROOT / PROTOCOL).read_text(encoding="utf-8")
+    proto = text[: text.index("\n## Deviations")] + "\n## Deviations\n\n(none yet)\n"
+    crlf = proto.replace("\n", "\r\n")
+    assert "\r\n" in crlf and vp.r37_protocol_setting(crlf) == vp.r37_protocol_setting(proto)
+    steps = [
+        {PROTOCOL: crlf, RUNNER: "x = 1\r\n"},
+        {RESULTS: json.dumps(_stored())},
+        {PROTOCOL: crlf + "\r\n## Outcome\r\n\r\nok\r\n"},
+    ]
+    shas = _fabricate(tmp_path, steps)
+    c = vp.CHAINS["r37"]
+    rep = vp.verify(tmp_path, shas[0], "HEAD", c["protocol"], c["results"], c["setting"])
+    assert rep["all_pass"], {k: v for k, v in rep["checks"].items() if not v["pass"]}
 
 
 def _edited(results, **changes):
@@ -502,6 +522,6 @@ def test_r37_chain_negative_controls(tmp_path, broken):
     rep = vp.verify(tmp_path, shas[0], "HEAD", c["protocol"], c["results"], c["setting"])
     failed = sorted(k for k, v in rep["checks"].items() if not v["pass"])
     if CONTROLS[broken] is None:
-        assert rep["all_pass"] and not failed
+        assert rep["all_pass"] and not failed, {k: v for k, v in rep["checks"].items() if not v["pass"]}
     else:
         assert not rep["all_pass"] and CONTROLS[broken] in failed, failed

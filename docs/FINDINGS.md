@@ -331,6 +331,13 @@ papers were confirmed in publisher and index records found by web search; doi.or
 CrossRef API were not reachable from the session (HTTP 403 at the network proxy), so no DOI was
 resolved directly.
 
+**Found by hosted CI (same day).** The first version of the `r37` setting parser anchored each
+protocol row with `$` and so found no row in a protocol whose blob has CRLF line endings; the
+fabricated positive control failed on the Windows runners, where the test wrote its files with
+newline translation (the real chain was unaffected: its blobs are LF on every platform). The
+parser now ignores the line ending, the fabricated histories are written byte for byte, and a
+test commits a CRLF protocol on every platform.
+
 Mutants M57–M81, each with the expected verdict `relation`. Seventeen in `hybrid.py`: reference
 reading sees the bit, offset variance not reduced, drift coefficient not squared, bit rates
 swapped, predictive value not standardised, merge forgets the written bit, exact limit not

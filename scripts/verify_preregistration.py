@@ -179,13 +179,16 @@ R37_ROWS = {
 
 
 def r37_protocol_setting(text: str) -> dict:
-    """Seed, session counts, plan lengths, lag and level of the R37 protocol (frozen part)."""
+    """Seed, session counts, plan lengths, lag and level of the R37 protocol (frozen part).
+
+    Line endings carry no meaning: a protocol committed with CRLF gives the same setting.
+    """
     frozen = _frozen(text)
     if frozen is None:
         raise ValueError("protocol has no '## Deviations' heading")
     out = {}
     for key, (label, kind) in R37_ROWS.items():
-        m = re.search(rf"^\| {re.escape(label)} \| ([^|]+) \|$", frozen, flags=re.MULTILINE)
+        m = re.search(rf"^\| {re.escape(label)} \| ([^|]+) \|\r?$", frozen, flags=re.MULTILINE)
         if not m:
             raise ValueError(f"protocol setting row not found: {label}")
         out[key] = kind(m.group(1).strip())
