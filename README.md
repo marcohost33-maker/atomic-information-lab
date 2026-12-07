@@ -684,7 +684,7 @@ written bit than the fixed lag.
   the only check that sees a consistent transcription error such as swapped
   rates.
 * **Reproducible mutation probe** (`scripts/mutation_probe.py`, four sharded CI jobs balanced by measured suite cost, `--shard K/N`):
-  81 mutants (model, planner, retention, identifiability, estimator, profile likelihood, the
+  84 mutants (model, planner, retention, identifiability, estimator, profile likelihood, the
   Gaussian line, the hybrid line and the session-paired statistics; the count is pinned by a
   test) are applied to a copy of `src/`; each
   suite's verdict (`relation`, `guard`, `survives`) is compared with the
@@ -721,6 +721,18 @@ written bit than the fixed lag.
   re-derived from the stored numbers by rules written again in the test, the `N = 16` cells of
   campaign A recomputed from all 2000 registered sessions, provenance from git, and the chain
   `r37` with nine fabricated broken histories as negative controls. Mutants M57–M81.
+* **Blind follow-up of the hybrid line** (R38, `tests/test_r38_*.py`): the settings sampler
+  against the rule written again; the decision rules on fabricated figures (each rule crossed
+  alone refutes exactly its prediction, figures just inside a rule keep every verdict); the
+  per-session functions against direct computations; 29 stored R37 figures reproduced bit for
+  bit by the new runner (`--replay-r37`); the whole pipeline on pilot settings with shortened
+  plans; `ratio_of_means` against a hand computation, with its coverage measured on skewed
+  paired samples. The registered results are checked six ways: every verdict re-derived from
+  the campaign figures by rules written again, the blocks stored next to the verdicts against
+  those figures, the settings against the table and the digest of the protocol, the `N = 16`
+  cells of campaign D recomputed for two settings (2000 sessions each) and forty sessions of
+  campaign E for one, provenance from git, and the chain `r38` with nineteen fabricated broken
+  histories as negative controls. Mutants M82–M84.
 * Mutation probes: each guard was removed in turn and the corresponding test
   was required to fail (15/15).
 
@@ -808,7 +820,7 @@ From section 13.1 of the R1–R12 report (2026-10-18):
 | R29-03 | Pareto list in `design_search` instead of a single D-optimal winner | **done** (`design_pareto`, Fisher spectrum on every report; findings N-33, N-34; same-family, cross-family review pending) |
 | R29 / P1 | Profile likelihood for practical identifiability (Raue et al. 2009, doi:10.1093/bioinformatics/btp358) | **done** (`likelihood_profile.py`: expected-data profiles, observed-data LR intervals; LR coverage measured pre-registered; findings N-36–N-45; same-family) |
 | R13 / P0 | Gaussian filter + STOP + two-step look-ahead, fixed reference plan as baseline | **done** (`gaussian.py`: exact open-loop optimum with STOP, rational batch oracle; pre-registered grid G1–G6, G4 refuted; findings N-47–N-51 incl. self-review R34b; cross-family review by Codex on PR #8: P2 fixed as N-52/N-53 in R35/R35b, P1 reproduced as a squash artefact, gate kept fail-closed) |
-| R14 / P1 | RBPF/SMC for long sequences; session-paired preregistration | **done, model-internal** (`hybrid.py`: exact mixture filter as short-sequence reference with its own oracle, three Rao-Blackwellised particle filters; `paired.py`: session-paired intervals, Holm, predictive check; campaigns H1–H16 pre-registered, all confirmed, none blind; chain `r37`; findings N-54–N-61; same-family, cross-family review pending) |
+| R14 / P1 | RBPF/SMC for long sequences; session-paired preregistration | **done, model-internal** (`hybrid.py`: exact mixture filter as short-sequence reference with its own oracle, three Rao-Blackwellised particle filters; `paired.py`: session-paired intervals, Holm, predictive check; campaigns H1–H16 pre-registered, all confirmed, none blind; chain `r37`; findings N-54–N-61; same-family; automated cross-family code review of pull request #11 by Codex at `d38da23`: no findings -- a review of the diff, not of the statistics) |
 | R15 / P2 | Laboratory integration (STM/AFM raw data); Hexa-NTK / CodeFactory adapters | open, outside this repository |
 
 ## History

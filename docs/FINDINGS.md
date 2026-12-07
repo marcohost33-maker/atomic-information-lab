@@ -274,7 +274,7 @@ policy does better) rests on the proof; tests check its value against an indepen
 computation of the same characterisation and its achievability by simulation. With a limit,
 the CLI key `optimal` holds a `GaussianRetentionResult`, not a `GaussianPlan` (no `sequence`).
 
-## 11. R37 hybrid line: particle filters for long sequences, session-paired (2026-12-07, same-family; cross-family review pending)
+## 11. R37 hybrid line: particle filters for long sequences, session-paired (2026-12-07, same-family; automated cross-family code review: no findings)
 
 Roadmap R14/P1. Module `hybrid.py`, statistics `paired.py`, oracle `tests/_hybrid_oracle.py`,
 simulation `tests/_hybrid_sim.py`, their tests, protocol `docs/HYBRID_PROTOCOL.md` and runner
@@ -337,6 +337,12 @@ fabricated positive control failed on the Windows runners, where the test wrote 
 newline translation (the real chain was unaffected: its blobs are LF on every platform). The
 parser now ignores the line ending, the fabricated histories are written byte for byte, and a
 test commits a CRLF protocol on every platform.
+
+**Cross-family review (2026-12-07).** The Codex review bot reviewed pull request #11 at `d38da23`:
+code review completed, no findings; no security review was run. This is an automated review of
+the diff by a second model family. Nobody outside this model family has examined the statistical
+design or the conclusions, so the weight of this section stays that of a same-family result. The
+pull request was merged with a merge commit (`7d9ff2a`); the chain `r37` passes on `main`.
 
 Mutants M57–M81, each with the expected verdict `relation`. Seventeen in `hybrid.py`: reference
 reading sees the bit, offset variance not reduced, drift coefficient not squared, bit rates

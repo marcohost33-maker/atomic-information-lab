@@ -57,6 +57,7 @@ HYBRID_FILE = "atomic_information_lab/hybrid.py"
 PAIRED_FILE = "atomic_information_lab/paired.py"
 HYBRID = "tests/test_r37_hybrid.py"
 PAIRED = "tests/test_r37_paired.py"
+RATIO = "tests/test_r38_ratio.py"
 
 # id: (file, old, new, what it breaks, {suite: expected verdict})
 MUTANTS = {
@@ -637,6 +638,28 @@ MUTANTS = {
         "the Brier score is the absolute instead of the squared error (not a proper score)",
         {PAIRED: "relation"},
     ),
+    "M82_paired_ratio_terms_added": (
+        PAIRED_FILE,
+        "    us = [u / mean_a - v / mean_b for u, v in zip(xa, xb, strict=True)]",
+        "    us = [u / mean_a + v / mean_b for u, v in zip(xa, xb, strict=True)]",
+        "the ratio interval adds the two linearised terms: a factor common to numerator and "
+        "denominator widens the interval instead of cancelling",
+        {RATIO: "relation"},
+    ),
+    "M83_paired_ratio_spread_of_single_sessions": (
+        PAIRED_FILE,
+        "    log_se = sqrt(fsum((u - centre) ** 2 for u in us) / (n - 1) / n)",
+        "    log_se = sqrt(fsum((u - centre) ** 2 for u in us) / (n - 1))",
+        "the ratio interval takes the spread of single sessions for the standard error of the mean",
+        {RATIO: "relation"},
+    ),
+    "M84_paired_ratio_lower_end_on_linear_scale": (
+        PAIRED_FILE,
+        "ratio / spread, ratio * spread, confidence)",
+        "ratio * (2.0 - spread), ratio * spread, confidence)",
+        "the lower end of the ratio interval is mirrored on the linear instead of the logarithmic scale",
+        {RATIO: "relation"},
+    ),
 }
 # Rough wall time of one run of each suite in seconds (Linux, Python 3.13, measured 2026-11-30).
 # Only used to balance shards; a wrong figure costs balance, never coverage. A suite missing here
@@ -656,6 +679,7 @@ SUITE_COST = {
     R35: 11.9,
     HYBRID: 7.0,
     PAIRED: 3.5,
+    RATIO: 0.8,
 }
 
 

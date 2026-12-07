@@ -1,13 +1,14 @@
 """Check the evidence chain of a pre-registered run from git history alone (R30, AIL-03 / AIL4-04).
 
 Usage:
-    python scripts/verify_preregistration.py [--repo DIR] [--chain r29|r33|r34|r37|all] [--head REV]
+    python scripts/verify_preregistration.py [--repo DIR] [--chain r29|r33|r34|r37|r38|all] [--head REV]
     python scripts/verify_preregistration.py [--repo DIR] [--prereg COMMIT] [--head REV]   (R29 files)
 
-Chains (R34b, R37): ``r29`` (default; protocol ``docs/ESTIMATOR_PROTOCOL.md`` registered in
+Chains (R34b, R37, R38): ``r29`` (default; protocol ``docs/ESTIMATOR_PROTOCOL.md`` registered in
 ``1097c2d``), ``r33`` (``docs/PL_FALSIFICATION_PROTOCOL.md``, runner registered in ``01048a6``),
-``r34`` (``docs/GAUSSIAN_PROTOCOL.md``, registered in ``f1eb353``) and ``r37``
-(``docs/HYBRID_PROTOCOL.md``, registered in ``4d37fd3``); ``all`` checks every chain. C5 is
+``r34`` (``docs/GAUSSIAN_PROTOCOL.md``, registered in ``f1eb353``), ``r37``
+(``docs/HYBRID_PROTOCOL.md``, registered in ``4d37fd3``) and ``r38``
+(``docs/HYBRID_BLIND_PROTOCOL.md``, registered in ``2c4d883``); ``all`` checks every chain. C5 is
 chain-specific; for ``r33`` it is not implemented and listed under ``not_checked`` instead of
 being counted as a pass. Prints a JSON report and exits 0 only if every check passes.
 
@@ -40,6 +41,7 @@ produced before the protocol commit and committed after it. Only an external anc
 from __future__ import annotations
 
 import argparse
+import hashlib
 import json
 import re
 import subprocess
@@ -178,8 +180,8 @@ R37_ROWS = {
 }
 
 
-def r37_protocol_setting(text: str) -> dict:
-    """Seed, session counts, plan lengths, lag and level of the R37 protocol (frozen part).
+def _setting_rows(text: str, rows: dict) -> dict:
+    """Values of the two-column setting table in the frozen part of a protocol.
 
     Line endings carry no meaning: a protocol committed with CRLF gives the same setting.
     """
@@ -187,12 +189,17 @@ def r37_protocol_setting(text: str) -> dict:
     if frozen is None:
         raise ValueError("protocol has no '## Deviations' heading")
     out = {}
-    for key, (label, kind) in R37_ROWS.items():
+    for key, (label, kind) in rows.items():
         m = re.search(rf"^\| {re.escape(label)} \| ([^|]+) \|\r?$", frozen, flags=re.MULTILINE)
         if not m:
             raise ValueError(f"protocol setting row not found: {label}")
         out[key] = kind(m.group(1).strip())
     return out
+
+
+def r37_protocol_setting(text: str) -> dict:
+    """Seed, session counts, plan lengths, lag and level of the R37 protocol (frozen part)."""
+    return _setting_rows(text, R37_ROWS)
 
 
 def r37_results_setting(results: dict) -> dict:
@@ -223,6 +230,93 @@ def _c5_r37(proto_pre: str | None, results_text: str | None) -> dict:
         and got["ran_sessions"] == [want["sessions_a"], want["sessions_b"], want["sessions_c"]]
         and got["ran_readings"] == [want["readings_short"], want["readings_long"], want["readings_long"]]
         and got["predictions"] == [f"H{i}" for i in range(1, 17)],
+        "protocol": want,
+        "results": got,
+    }
+
+
+R38_ROWS = {
+    "base_seed": ("base seed", int),
+    "settings": ("settings", int),
+    "anchored": ("settings with reference readings", int),
+    "sessions_d": ("sessions campaign D, per setting", int),
+    "sessions_e": ("sessions campaign E, per setting", int),
+    "sessions_e_subset": ("sessions campaign E with the two large filters, per setting", int),
+    "sessions_f": ("sessions campaign F, per setting", int),
+    "sessions_g1": ("sessions campaign G1", int),
+    "sessions_g2": ("sessions campaign G2", int),
+    "readings_short": ("readings short plan", int),
+    "readings_long": ("readings long plan", int),
+    "readings_very_long": ("readings very long plan", int),
+    "settings_digest": ("settings digest", str),
+}
+
+
+def r38_protocol_setting(text: str) -> dict:
+    """Seed, number of settings, session counts, plan lengths and settings digest of the R38 protocol."""
+    return _setting_rows(text, R38_ROWS)
+
+
+def r38_results_setting(results: dict) -> dict:
+    """The same quantities as the runner recorded them, the digest recomputed, and what each campaign ran."""
+    st, camp = results["setting"], results["campaigns"]
+    settings = st["settings"]
+    recomputed = hashlib.sha256(json.dumps(settings, sort_keys=True, separators=(",", ":")).encode()).hexdigest()
+    return {
+        "base_seed": st["base_seed"],
+        "settings": len(settings),
+        "anchored": sum(bool(x["anchored"]) for x in settings),
+        "sessions_d": st["sessions"]["D"],
+        "sessions_e": st["sessions"]["E"],
+        "sessions_e_subset": st["sessions"]["E_subset"],
+        "sessions_f": st["sessions"]["F"],
+        "sessions_g1": st["sessions"]["G1"],
+        "sessions_g2": st["sessions"]["G2"],
+        "readings_short": st["readings"]["short"],
+        "readings_long": st["readings"]["long"],
+        "readings_very_long": st["readings"]["very_long"],
+        "settings_digest": st["settings_digest"],
+        "recomputed_digest": recomputed,
+        "scale": st["scale"],
+        "ran_sessions": {
+            "D": sorted({x["sessions"] for x in camp["D"]["settings"]}),
+            "E": sorted({x["sessions"] for x in camp["E"]["settings"]}),
+            "E_subset": sorted({x["subset_sessions"] for x in camp["E"]["settings"]}),
+            "F": sorted({x["sessions"] for x in camp["F"]["settings"].values()}),
+            "G1": [camp["G1"]["sessions"]],
+            "G2": [camp["G2"]["sessions"]],
+        },
+        "ran_settings": [len(camp["D"]["settings"]), len(camp["E"]["settings"]), len(camp["F"]["settings"])],
+        "plan_lengths": [
+            sorted({len(x["short_plan"]) for x in settings}),
+            sorted({len(x["long_cycle"]) for x in settings}),
+        ],
+        "ran_readings": [camp["G1"]["readings"], camp["G2"]["readings"]],
+        "predictions": sorted(results["predictions"], key=lambda k: int(k[1:])),
+    }
+
+
+def _c5_r38(proto_pre: str | None, results_text: str | None) -> dict:
+    want = r38_protocol_setting(proto_pre or "")
+    got = r38_results_setting(json.loads(results_text or "{}"))
+    return {
+        "pass": all(got[k] == v for k, v in want.items())
+        and got["recomputed_digest"] == want["settings_digest"]
+        and got["scale"] == 1.0
+        and got["ran_sessions"]
+        == {
+            "D": [want["sessions_d"]],
+            "E": [want["sessions_e"]],
+            "E_subset": [want["sessions_e_subset"]],
+            "F": [want["sessions_f"]],
+            "G1": [want["sessions_g1"]],
+            "G2": [want["sessions_g2"]],
+        }
+        and got["ran_settings"] == [want["settings"], want["settings"], want["anchored"]]
+        and got["plan_lengths"][0] == [want["readings_short"]]
+        and len(got["plan_lengths"][1]) == 1
+        and got["ran_readings"] == [want["readings_very_long"], want["readings_short"]]
+        and got["predictions"] == [f"H{i}" for i in range(17, 30)],
         "protocol": want,
         "results": got,
     }
@@ -275,6 +369,12 @@ CHAINS = {
         "protocol": "docs/HYBRID_PROTOCOL.md",
         "results": "docs/HYBRID_RESULTS.json",
         "setting": _c5_r37,
+    },
+    "r38": {
+        "prereg": "2c4d883",
+        "protocol": "docs/HYBRID_BLIND_PROTOCOL.md",
+        "results": "docs/HYBRID_BLIND_RESULTS.json",
+        "setting": _c5_r38,
     },
 }
 
@@ -343,8 +443,8 @@ def verify(
         try:
             if res_commit:
                 c5 = setting(proto_pre, _show(repo, res_commit, results))
-        except (ValueError, KeyError, TypeError) as exc:
-            c5 = {"pass": False, "error": str(exc)}
+        except (ValueError, KeyError, TypeError, AttributeError, IndexError) as exc:
+            c5 = {"pass": False, "error": f"{type(exc).__name__}: {exc}"}
         checks["C5_setting_matches_protocol"] = c5
 
     diagnosis = []
