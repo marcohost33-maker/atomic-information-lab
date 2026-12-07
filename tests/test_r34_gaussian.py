@@ -524,7 +524,7 @@ def _git_available():
 )
 def test_verifier_passes_every_registered_chain():
     vp, root = _load_script("verify_preregistration")
-    for chain in ("r29", "r33", "r34"):
+    for chain in vp.CHAINS:
         rep = vp.verify_chain(root, chain)
         assert rep["all_pass"], (chain, {k: v["pass"] for k, v in rep["checks"].items()})
     assert vp.verify_chain(root, "r34")["checks"]["C5_setting_matches_protocol"]["results"]["points"] == 27

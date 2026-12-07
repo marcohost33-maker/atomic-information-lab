@@ -5,6 +5,35 @@ Changelog; versioning: SemVer.
 
 ## [Unreleased]
 
+### Added -- R37: hybrid line, particle filters for long sequences, session-paired statistics (roadmap R14/P1)
+- `hybrid.py`: switching linear-Gaussian model (stored bit with back-action, written bit, drifting
+  sensor offset, target and reference readings). `exact_filter` (Gaussian mixture, one Kalman
+  filter per bit path, up to 32 768 components = 14 target readings); `particle_filter` with
+  three Rao-Blackwellised kinds: `bootstrap`, `optimal` (optimal proposal) and `discrete`
+  (Fearnhead-Clifford optimal resampling; the default), adaptive resampling for the sampled
+  kinds (systematic, stratified, multinomial), likelihood estimate, effective sample size,
+  one-step predictive distribution values; `simulate_session`; `fixed_lag_initial`.
+- `paired.py`: `paired_difference`, `paired_brier`, `mean_interval`, `holm`, `predictive_check`
+  (mean, spread, lag-one dependence and most extreme value of the predictive distribution
+  values), `stream_seed` (SHA-256 seed streams, the same on every platform).
+- CLI `hybrid` (simulate one session and filter it; `--kind discrete|optimal|bootstrap|exact`);
+  public exports.
+- Pre-registered campaigns: `docs/HYBRID_PROTOCOL.md` and `scripts/hybrid_campaigns.py` committed
+  before the run (`4d37fd3`), results `docs/HYBRID_RESULTS.json` (2000 / 500 / 400 sessions).
+  H1-H16 all confirmed; none was blind (dry runs disclosed in the protocol). Re-run at the
+  registration commit: identical numbers (`docs/HYBRID_RESULTS_AT_REGISTRATION.json`).
+- `scripts/verify_preregistration.py --chain r37`; `--chain all` and CI include it.
+- `scripts/hybrid_long_run.py`, `docs/HYBRID_LONG_RUN.json`: exploratory run on 2000 readings
+  (post hoc, not registered).
+- Tests: independent oracle `tests/_hybrid_oracle.py` (path enumeration, no Kalman recursion),
+  independent simulation `tests/_hybrid_sim.py`, `tests/test_r37_hybrid.py`,
+  `tests/test_r37_paired.py`, `tests/test_r37_cli.py`, `tests/test_r37_results.py`; mutants
+  M57-M81 (81 in total).
+- Findings N-54 to N-61 (FINDINGS section 11): the discrete filter is more accurate than both
+  sampled filters by orders of magnitude; an unbiased likelihood is not a usable log-likelihood
+  with few particles; pairing by session measures accuracy without a reference; the written bit
+  needs a fixed lag with every filter; the predictive check has blind spots that cost accuracy.
+
 ### Changed -- R36: CI budget of the mutation probe
 - One probe job needed 68.6 of its 75 minutes on 2026-11-30 (run 46461190965); the profile
   likelihood suite alone (161 s per run, 12 mutants) is about half of it. The probe now runs as

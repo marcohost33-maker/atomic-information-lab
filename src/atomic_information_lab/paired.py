@@ -1,0 +1,252 @@
+"""Session-paired evaluation: paired intervals, multiplicity and a predictive check (roadmap R14/P1).
+
+Why pairing by session needs no exact reference
+-----------------------------------------------
+Let ``X`` in {0, 1} be a hidden quantity of a simulated session, ``p = P(X = 1 | data)`` its exact
+posterior probability and ``q`` any forecast that is a function of the data and of random numbers
+that are independent of ``X`` given the data (the seed of a particle filter). Then
+
+    E[(X - q)^2 | data, seed] = p * (1 - p) + (p - q)^2 .
+
+The first term does not depend on the forecast. Scored on the *same* sessions, the difference of
+the realised Brier scores of two forecasts ``A`` and ``B`` therefore has expectation
+``E[(p - q_A)^2] - E[(p - q_B)^2]``: the difference of their mean squared errors against the
+exact posterior, which is never computed. This is the entropy/divergence decomposition of a
+proper score (Brier 1950; Gneiting & Raftery 2007, doi:10.1198/016214506000001437; in this
+form: Kull & Flach 2015, doi:10.1007/978-3-319-23528-8_5) and holds for sequences of any
+length. ``tests/test_r37_hybrid.py`` checks it against the exact filter on short sequences.
+
+Sessions drawn with different seeds are independent, so the per-session differences are
+independent and identically distributed and ``paired_difference`` is a one-sample interval on
+their mean (normal approximation; at least ``MIN_SESSIONS`` sessions). Pairing is not a
+guarantee of a smaller variance than two independent samples (Glasserman & Yao 1992,
+doi:10.1287/mnsc.38.6.884); it is used here because it removes the common term
+``p * (1 - p)``, not because of a variance argument. Readings inside one session are serially
+dependent and are never treated as independent units.
+
+Several comparisons at once are corrected with ``holm`` (Holm 1979, Scand. J. Statist. 6(2),
+65-70): it controls the family-wise error rate without assumptions on the dependence between
+the tests.
+
+Predictive check (falsification from the readings alone)
+--------------------------------------------------------
+``predictive_check`` uses only what an instrument would deliver, the readings: if the model
+generated them and the filter is exact, the one-step predictive distribution function at each
+reading (``HybridTrace.pit``) is uniform on (0, 1) and independent over time (Rosenblatt 1952,
+doi:10.1214/aoms/1177729394; Diebold, Gunther & Tay 1998, doi:10.2307/2527342). The values are
+mapped to standard normal scores ``z_t`` and three moments are tested, following the idea of
+Berkowitz 2001 (doi:10.1198/07350010152596718) with score-type statistics instead of a
+likelihood ratio: the mean (a constant shift), the variance (too much or too little spread,
+Wilson-Hilferty cube-root transform of the chi-square statistic) and the lag-one product
+(serial dependence left in the readings). Each statistic is standard normal under the model.
+A fourth component looks at the single most extreme value: with ``m`` the smallest distance of
+a value from 0 or 1, ``P(m <= a) = 1 - (1 - 2a)**n`` exactly under the model, which catches one
+reading the model calls practically impossible (a glitch) that the three averages dilute. The
+smallest of the four p-values is multiplied by four (Bonferroni). A rejection falsifies "model
+and filter together"; with a particle filter the approximation error is part of what is tested.
+Not rejecting is no confirmation: departures that leave these four statistics unchanged are
+invisible to the check.
+"""
+
+from __future__ import annotations
+
+import hashlib
+from collections.abc import Sequence
+from dataclasses import dataclass
+from math import erfc, expm1, fsum, inf, log1p, sqrt
+from statistics import NormalDist
+
+from .model import _finite
+
+__all__ = [
+    "MIN_SESSIONS",
+    "MeanInterval",
+    "PairedDifference",
+    "PredictiveCheck",
+    "brier",
+    "mean_interval",
+    "paired_difference",
+    "paired_brier",
+    "holm",
+    "predictive_check",
+    "stream_seed",
+]
+
+MIN_SESSIONS = 30
+_PIT_CLIP = 1e-12
+_STD = NormalDist()
+_SQRT2 = sqrt(2.0)
+
+
+@dataclass(frozen=True)
+class MeanInterval:
+    """Mean of independent values with a normal-approximation interval."""
+
+    n: int
+    mean: float
+    std_error: float
+    low: float
+    high: float
+    confidence: float
+
+
+@dataclass(frozen=True)
+class PairedDifference:
+    """Mean per-session difference ``a - b`` with interval, z-score and two-sided p-value."""
+
+    n: int
+    mean_a: float
+    mean_b: float
+    difference: float
+    std_error: float
+    low: float
+    high: float
+    z: float
+    p_value: float
+    confidence: float
+
+
+@dataclass(frozen=True)
+class PredictiveCheck:
+    """Three standard-normal scores, the extreme-value p-value and the combined decision."""
+
+    n: int
+    z_mean: float
+    z_variance: float
+    z_autocorrelation: float
+    p_extreme: float
+    p_value: float
+    level: float
+    reject: bool
+
+
+def _values(values: Sequence[float], what: str) -> tuple[float, ...]:
+    try:
+        out = tuple(values)
+    except TypeError as exc:
+        raise ValueError(f"{what} must be a sequence of finite real numbers") from exc
+    if not _finite(*out):
+        raise ValueError(f"{what} must be a sequence of finite real numbers")
+    return out
+
+
+def _probability(value: float, what: str) -> None:
+    if not _finite(value) or not 0 < value < 1:
+        raise ValueError(f"need 0 < {what} < 1")
+
+
+def _two_sided(z: float) -> float:
+    return erfc(abs(z) / _SQRT2)
+
+
+def brier(outcome: int, forecast: float) -> float:
+    """Squared error ``(outcome - forecast)**2`` of a probability forecast for a binary outcome."""
+    if isinstance(outcome, bool) or outcome not in (0, 1):
+        raise ValueError("outcome must be 0 or 1")
+    if not _finite(forecast) or not 0 <= forecast <= 1:
+        raise ValueError("forecast must be a probability")
+    return (outcome - forecast) ** 2
+
+
+def mean_interval(values: Sequence[float], confidence: float = 0.95) -> MeanInterval:
+    """Mean, standard error and normal-approximation interval of at least ``MIN_SESSIONS`` values."""
+    xs = _values(values, "values")
+    _probability(confidence, "confidence")
+    n = len(xs)
+    if n < MIN_SESSIONS:
+        raise ValueError(f"need at least {MIN_SESSIONS} independent sessions, got {n}")
+    mean = fsum(xs) / n
+    se = sqrt(fsum((x - mean) ** 2 for x in xs) / (n - 1) / n)
+    half = _STD.inv_cdf(0.5 + confidence / 2.0) * se
+    return MeanInterval(n, mean, se, mean - half, mean + half, confidence)
+
+
+def paired_difference(a: Sequence[float], b: Sequence[float], confidence: float = 0.95) -> PairedDifference:
+    """Interval and test for the mean of ``a_i - b_i`` over sessions ``i`` (same sessions in both)."""
+    xa, xb = _values(a, "a"), _values(b, "b")
+    if len(xa) != len(xb):
+        raise ValueError("paired samples must have the same length")
+    iv = mean_interval([u - v for u, v in zip(xa, xb, strict=True)], confidence)
+    if iv.std_error > 0.0:
+        z = iv.mean / iv.std_error
+    else:
+        z = 0.0 if iv.mean == 0.0 else (inf if iv.mean > 0.0 else -inf)
+    n = iv.n
+    return PairedDifference(
+        n, fsum(xa) / n, fsum(xb) / n, iv.mean, iv.std_error, iv.low, iv.high, z, _two_sided(z), confidence
+    )
+
+
+def paired_brier(
+    outcomes: Sequence[int], forecasts_a: Sequence[float], forecasts_b: Sequence[float], confidence: float = 0.95
+) -> PairedDifference:
+    """``paired_difference`` of the Brier scores of two forecasts on the same sessions.
+
+    The mean difference estimates ``E[(p - q_A)^2] - E[(p - q_B)^2]`` (see the module docstring):
+    negative means ``A`` is closer to the exact posterior probability.
+    """
+    try:
+        xs, qa, qb = tuple(outcomes), tuple(forecasts_a), tuple(forecasts_b)
+    except TypeError as exc:
+        raise ValueError("outcomes and forecasts must be sequences") from exc
+    if not len(xs) == len(qa) == len(qb):
+        raise ValueError("outcomes and forecasts must have the same length")
+    return paired_difference(
+        [brier(x, q) for x, q in zip(xs, qa, strict=True)],
+        [brier(x, q) for x, q in zip(xs, qb, strict=True)],
+        confidence,
+    )
+
+
+def holm(p_values: Sequence[float], alpha: float = 0.05) -> tuple[bool, ...]:
+    """Holm's step-down procedure: which hypotheses are rejected at family-wise level ``alpha``."""
+    ps = _values(p_values, "p_values")
+    _probability(alpha, "alpha")
+    if any(not 0 <= p <= 1 for p in ps):
+        raise ValueError("p-values must lie in [0, 1]")
+    m = len(ps)
+    reject = [False] * m
+    for rank, i in enumerate(sorted(range(m), key=ps.__getitem__)):
+        if ps[i] > alpha / (m - rank):
+            break
+        reject[i] = True
+    return tuple(reject)
+
+
+def predictive_check(pit: Sequence[float], level: float = 0.05) -> PredictiveCheck:
+    """Test the predictive distribution values of one session (at least ``MIN_SESSIONS`` readings).
+
+    Returns the three standard-normal scores, the p-value of the most extreme value, the
+    Bonferroni-adjusted p-value of all four and the decision at ``level``. See the module
+    docstring for what a rejection does and does not mean.
+    """
+    us = _values(pit, "pit")
+    _probability(level, "level")
+    if any(not 0 <= u <= 1 for u in us):
+        raise ValueError("pit values must lie in [0, 1]")
+    n = len(us)
+    if n < MIN_SESSIONS:
+        raise ValueError(f"need at least {MIN_SESSIONS} readings, got {n}")
+    us = [min(1.0 - _PIT_CLIP, max(_PIT_CLIP, u)) for u in us]
+    zs = [_STD.inv_cdf(u) for u in us]
+    z_mean = fsum(zs) / sqrt(n)
+    spread = 2.0 / (9.0 * n)
+    z_var = ((fsum(z * z for z in zs) / n) ** (1.0 / 3.0) - (1.0 - spread)) / sqrt(spread)
+    z_acf = fsum(zs[t] * zs[t - 1] for t in range(1, n)) / sqrt(n - 1)
+    closest = min(min(u, 1.0 - u) for u in us)
+    p_extreme = 1.0 if closest >= 0.5 else -expm1(n * log1p(-2.0 * closest))
+    p = min(1.0, 4.0 * min(p_extreme, *(_two_sided(z) for z in (z_mean, z_var, z_acf))))
+    return PredictiveCheck(n, z_mean, z_var, z_acf, p_extreme, p, level, p < level)
+
+
+def stream_seed(base: int, *index: int) -> int:
+    """A reproducible 63-bit seed for the random stream ``(base, *index)``.
+
+    Derived with SHA-256, so it is the same on every platform and Python version (``hash()`` of a
+    string is salted per process) and nearby indices give unrelated streams.
+    """
+    parts = (base, *index)
+    if any(isinstance(v, bool) or not isinstance(v, int) or v < 0 for v in parts):
+        raise ValueError("seed components must be non-negative integers")
+    digest = hashlib.sha256(("ail-stream:" + ",".join(str(v) for v in parts)).encode()).digest()
+    return int.from_bytes(digest[:8], "big") >> 1

@@ -19,6 +19,8 @@ synthetic classical models only.
 | R13 (P0, part) | experimental identifiability: Fisher rank, exact witnesses, Cramér–Rao session counts, design search | `identifiability.py` (in 0.1.0) |
 | R13 (P0, part) / R34 | continuous line revisited: linear-Gaussian analogue with an exact oracle; adaptivity worth zero there under a covariance-only loss (N-47), but not under a 0-1 decision loss (N-50); whether this bears on the R9 null result cannot be checked (R9 code not in this repository) | `gaussian.py` (unreleased) |
 | R35 | cross-family review of R34 (Codex): under an expected retention limit the optimum is a mix of at most two plans, not the best single plan (N-52); the best deterministic policy is data-dependent and beats every fixed plan (the best single plan is up to 41.63 % above it; N-53, corrected in R35b); the squash finding is a checkout artefact, gate kept fail-closed with a diagnosis | `gaussian.py`, `verify_preregistration.py` (unreleased) |
+| R36 | CI budget: mutation probe split into four balanced shards | `scripts/mutation_probe.py`, CI (unreleased) |
+| R37 (roadmap R14/P1) | the unified hybrid the R1–R12 report listed as missing (stored bit + drifting Gaussian offset): exact mixture filter as short-sequence reference, three Rao-Blackwellised particle filters for long sequences, session-paired statistics; campaigns H1–H16 pre-registered and all confirmed (none blind); the discrete filter is more accurate by orders of magnitude (N-55), the written bit needs a fixed lag (N-59), the model check has blind spots that cost accuracy (N-60) | `hybrid.py`, `paired.py`, `scripts/hybrid_campaigns.py` (unreleased) |
 
 ## Source bundles (SHA-256 of the archived ZIP files)
 
