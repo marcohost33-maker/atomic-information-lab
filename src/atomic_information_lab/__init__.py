@@ -15,6 +15,17 @@ from .gaussian import (
     lookahead_plan,
     solve_gaussian,
 )
+from .hybrid import (
+    HYBRID_SCOPE,
+    PARTICLE_SCOPE,
+    HybridModel,
+    HybridSession,
+    HybridTrace,
+    exact_filter,
+    fixed_lag_initial,
+    particle_filter,
+    simulate_session,
+)
 from .identifiability import (
     Calibration,
     Design,
@@ -34,6 +45,15 @@ from .model import (
     Hypothesis,
     Objective,
     Problem,
+)
+from .paired import (
+    PairedDifference,
+    PredictiveCheck,
+    holm,
+    paired_brier,
+    paired_difference,
+    predictive_check,
+    stream_seed,
 )
 from .planner import (
     MAX_HORIZON,
@@ -109,5 +129,21 @@ __all__ = [
     "GaussianPlan",
     "solve_gaussian",
     "lookahead_plan",
+    "HYBRID_SCOPE",
+    "PARTICLE_SCOPE",
+    "HybridModel",
+    "HybridSession",
+    "HybridTrace",
+    "simulate_session",
+    "exact_filter",
+    "particle_filter",
+    "fixed_lag_initial",
+    "PairedDifference",
+    "PredictiveCheck",
+    "paired_difference",
+    "paired_brier",
+    "holm",
+    "predictive_check",
+    "stream_seed",
     "__version__",
 ]

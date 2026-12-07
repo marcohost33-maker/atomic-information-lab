@@ -53,6 +53,10 @@ PL = "tests/test_r32_profile_likelihood.py"
 GAUSS_FILE = "atomic_information_lab/gaussian.py"
 GAUSS = "tests/test_r34_gaussian.py"
 R35 = "tests/test_r35_retention_mixture.py"
+HYBRID_FILE = "atomic_information_lab/hybrid.py"
+PAIRED_FILE = "atomic_information_lab/paired.py"
+HYBRID = "tests/test_r37_hybrid.py"
+PAIRED = "tests/test_r37_paired.py"
 
 # id: (file, old, new, what it breaks, {suite: expected verdict})
 MUTANTS = {
@@ -457,6 +461,182 @@ MUTANTS = {
         "need a coin before any data; caught as a guard by the shared-first-reading check",
         {R35: "guard"},
     ),
+    "M57_hybrid_reference_reads_the_bit": (
+        HYBRID_FILE,
+        "            resid = r0 if (is_ref or xn == 0) else r0 - 1.0",
+        "            resid = r0 if xn == 0 else r0 - 1.0",
+        "a reference reading contains the stored bit (exact filter and discrete particle filter)",
+        {HYBRID: "relation"},
+    ),
+    "M58_hybrid_offset_variance_not_reduced": (
+        HYBRID_FILE,
+        "    return s, p_pred / s, p_pred * noise_var / s",
+        "    return s, p_pred / s, p_pred",
+        "a reading does not reduce the offset variance (Kalman update of the variance dropped)",
+        {HYBRID: "relation"},
+    ),
+    "M59_hybrid_ar_coefficient_not_squared": (
+        HYBRID_FILE,
+        "    p_pred = rho * rho * p_var + drift_var",
+        "    p_pred = rho * p_var + drift_var",
+        "the AR(1) offset carries rho instead of rho**2 of its variance; invisible at rho = 1, caught by the "
+        "second model of the oracle comparison",
+        {HYBRID: "relation"},
+    ),
+    "M60_hybrid_bit_rates_swapped": (
+        HYBRID_FILE,
+        "        probs = (1.0 - p01, p01) if x == 0 else (p10, 1.0 - p10)",
+        "        probs = (1.0 - p10, p10) if x == 0 else (p01, 1.0 - p01)",
+        "the bit leaves 0 with the rate of leaving 1 and vice versa",
+        {HYBRID: "relation"},
+    ),
+    "M61_hybrid_predictive_value_not_standardised": (
+        HYBRID_FILE,
+        "            pit_terms.append(pw * _cdf(resid / sd))",
+        "            pit_terms.append(pw * _cdf(resid))",
+        "the predictive distribution value uses the raw residual instead of the standardised one",
+        {HYBRID: "relation"},
+    ),
+    "M62_hybrid_merge_forgets_written_bit": (
+        HYBRID_FILE,
+        "            cands.append(((x0, xn, mp + gain * resid), pw, -half * resid * resid))",
+        "            cands.append(((0, xn, mp + gain * resid), pw, -half * resid * resid))",
+        "components are merged across the written bit, so its posterior is lost",
+        {HYBRID: "relation"},
+    ),
+    "M63_hybrid_exact_limit_not_enforced": (
+        HYBRID_FILE,
+        "        if len(comps) > MAX_EXACT_COMPONENTS:",
+        "        if len(comps) > 4 * MAX_EXACT_COMPONENTS:",
+        "the exact filter runs past its component limit instead of refusing",
+        {HYBRID: "relation"},
+    ),
+    "M64_hybrid_optimal_resampling_keeps_old_weights": (
+        HYBRID_FILE,
+        "    return [(i, weights[i] if i in keep else c) for i in range(m) if i in keep or i in picked]",
+        "    return [(i, weights[i]) for i in range(m) if i in keep or i in picked]",
+        "Fearnhead-Clifford survivors below the threshold keep their own weight instead of c: biased, mass lost",
+        {HYBRID: "relation"},
+    ),
+    "M65_hybrid_optimal_resampling_threshold_doubled": (
+        HYBRID_FILE,
+        "    while kept < n - 1 and weights[order[kept]] * (n - kept) >= rest:",
+        "    while kept < n - 1 and weights[order[kept]] * (n - kept) >= 2.0 * rest:",
+        "weights above the threshold are thinned instead of kept (the threshold equation is not solved)",
+        {HYBRID: "relation"},
+    ),
+    "M66_hybrid_systematic_draw_fixed": (
+        HYBRID_FILE,
+        "        points = [(u + k) / n for k in range(n)]",
+        "        points = [(0.5 + k) / n for k in range(n)]",
+        "systematic resampling without its uniform offset: deterministic and biased",
+        {HYBRID: "relation"},
+    ),
+    "M67_hybrid_bootstrap_weight_ignores_the_drawn_bit": (
+        HYBRID_FILE,
+        "                    e = -half * resid * resid",
+        "                    e = -half * r0 * r0",
+        "the bootstrap weight is the density for bit 0 whatever bit was drawn",
+        {HYBRID: "relation"},
+    ),
+    "M68_hybrid_optimal_weight_without_predictive_density": (
+        HYBRID_FILE,
+        "                        e = top + log(both)",
+        "                        e = top",
+        "the optimal-proposal weight drops the sum over both successors (likelihood estimate biased)",
+        {HYBRID: "relation"},
+    ),
+    "M69_hybrid_resampling_rule_inverted": (
+        HYBRID_FILE,
+        "        resample = ess < threshold * n",
+        "        resample = ess > threshold * n",
+        "resampling fires when the effective sample size is high instead of low",
+        {HYBRID: "relation"},
+    ),
+    "M70_hybrid_prior_weights_flat": (
+        HYBRID_FILE,
+        "        ws = [(1.0 - model.prior_one) / n0] * n0 + [model.prior_one / n1] * n1",
+        "        ws = [0.5 / n0] * n0 + [0.5 / n1] * n1",
+        "the particles start with a fair prior of the written bit whatever prior_one says",
+        {HYBRID: "relation"},
+    ),
+    "M71_hybrid_fixed_lag_off_by_one": (
+        HYBRID_FILE,
+        "    return trace.initial[min(lag, trace.steps) - 1]",
+        "    return trace.initial[min(lag, trace.steps - 1)]",
+        "the fixed-lag estimate is read one reading late",
+        {HYBRID: "relation"},
+    ),
+    "M72_hybrid_generator_reads_the_written_bit": (
+        HYBRID_FILE,
+        "        y = (0 if is_ref else x) + b + sqrt(noise_var) * _normal(rng)",
+        "        y = (0 if is_ref else x0) + b + sqrt(noise_var) * _normal(rng)",
+        "simulated readings show the written bit instead of the current one",
+        {HYBRID: "relation"},
+    ),
+    "M73_hybrid_generator_offset_does_not_drift": (
+        HYBRID_FILE,
+        "        b = model.bias_ar * b + drift_sd * _normal(rng)",
+        "        b = model.bias_ar * b",
+        "the simulated offset never drifts",
+        {HYBRID: "relation"},
+    ),
+    "M74_paired_standard_error_population": (
+        PAIRED_FILE,
+        "    se = sqrt(fsum((x - mean) ** 2 for x in xs) / (n - 1) / n)",
+        "    se = sqrt(fsum((x - mean) ** 2 for x in xs) / n / n)",
+        "the standard error divides by n instead of n - 1 (intervals too narrow)",
+        {PAIRED: "relation"},
+    ),
+    "M75_paired_holm_without_step_down": (
+        PAIRED_FILE,
+        "        if ps[i] > alpha / (m - rank):",
+        "        if ps[i] > alpha / m:",
+        "Holm's thresholds do not relax after a rejection (plain Bonferroni)",
+        {PAIRED: "relation"},
+    ),
+    "M76_paired_holm_does_not_stop": (
+        PAIRED_FILE,
+        "            break\n        reject[i] = True",
+        "            continue\n        reject[i] = True",
+        "Holm's procedure keeps rejecting after its first failure (family-wise error not controlled)",
+        {PAIRED: "relation"},
+    ),
+    "M77_paired_check_without_bonferroni": (
+        PAIRED_FILE,
+        "    p = min(1.0, 4.0 * min(p_extreme, *(_two_sided(z) for z in (z_mean, z_var, z_acf))))",
+        "    p = min(1.0, min(p_extreme, *(_two_sided(z) for z in (z_mean, z_var, z_acf))))",
+        "the predictive check takes the smallest of four p-values without correction",
+        {PAIRED: "relation"},
+    ),
+    "M78_paired_variance_score_without_cube_root": (
+        PAIRED_FILE,
+        "    z_var = ((fsum(z * z for z in zs) / n) ** (1.0 / 3.0) - (1.0 - spread)) / sqrt(spread)",
+        "    z_var = ((fsum(z * z for z in zs) / n) - (1.0 - spread)) / sqrt(spread)",
+        "the variance score skips the cube root: three times too wide, so the check over-rejects",
+        {PAIRED: "relation"},
+    ),
+    "M79_paired_serial_score_uses_lag_zero": (
+        PAIRED_FILE,
+        "    z_acf = fsum(zs[t] * zs[t - 1] for t in range(1, n)) / sqrt(n - 1)",
+        "    z_acf = fsum(zs[t] * zs[t] for t in range(1, n)) / sqrt(n - 1)",
+        "the serial-dependence score multiplies each score with itself",
+        {PAIRED: "relation"},
+    ),
+    "M80_paired_extreme_value_one_sided": (
+        PAIRED_FILE,
+        "    p_extreme = 1.0 if closest >= 0.5 else -expm1(n * log1p(-2.0 * closest))",
+        "    p_extreme = 1.0 if closest >= 0.5 else -expm1(n * log1p(-closest))",
+        "the extreme-value p-value counts one tail for a two-tailed minimum (half the true level)",
+        {PAIRED: "relation"},
+    ),
+    "M81_paired_brier_absolute_error": (
+        PAIRED_FILE,
+        "    return (outcome - forecast) ** 2",
+        "    return abs(outcome - forecast)",
+        "the Brier score is the absolute instead of the squared error (not a proper score)",
+        {PAIRED: "relation"},
+    ),
 }
 # Rough wall time of one run of each suite in seconds (Linux, Python 3.13, measured 2026-11-30).
 # Only used to balance shards; a wrong figure costs balance, never coverage. A suite missing here
@@ -474,6 +654,8 @@ SUITE_COST = {
     PL: 161.5,
     GAUSS: 14.2,
     R35: 11.9,
+    HYBRID: 7.0,
+    PAIRED: 3.5,
 }
 
 
