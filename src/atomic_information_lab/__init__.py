@@ -47,12 +47,14 @@ from .model import (
     Problem,
 )
 from .paired import (
+    MeanRatio,
     PairedDifference,
     PredictiveCheck,
     holm,
     paired_brier,
     paired_difference,
     predictive_check,
+    ratio_of_means,
     stream_seed,
 )
 from .planner import (
@@ -138,10 +140,12 @@ __all__ = [
     "exact_filter",
     "particle_filter",
     "fixed_lag_initial",
+    "MeanRatio",
     "PairedDifference",
     "PredictiveCheck",
     "paired_difference",
     "paired_brier",
+    "ratio_of_means",
     "holm",
     "predictive_check",
     "stream_seed",
