@@ -360,7 +360,7 @@ plans, parameter sets or more than two bit states; a power curve of the predicti
 bit-identical results across operating systems (the suite uses tolerances); sequences beyond
 2000 readings; any instrument.
 
-## 12. R38 blind follow-up of the hybrid line: twelve drawn settings, thirteen predictions (2026-12-07, same-family)
+## 12. R38 blind follow-up of the hybrid line: twelve drawn settings, thirteen predictions (2026-12-07, same-family; automated cross-family code review: no findings)
 
 Protocol `docs/HYBRID_BLIND_PROTOCOL.md`, runner `scripts/hybrid_blind.py`, `ratio_of_means` in
 `paired.py` and their tests were committed together in `2c4d883` before any filter had run on a
@@ -434,6 +434,13 @@ its limit, so a different but equally defensible threshold would have changed tw
 DOIs of the newly cited papers were confirmed in publisher and index records found by web
 search; doi.org and the CrossRef API were not reachable from the session. For Brier (1950, Mon.
 Wea. Rev. 78, 1–3) no DOI could be confirmed, so none is given.
+
+**Cross-family review (2026-12-08).** The Codex review bot reviewed pull request #12 at `db77ab8`:
+code review completed, no findings; no security review was run. As for R37, this is an automated
+review of the diff by a second model family; the verdicts, the post hoc analysis of H25 and the
+statement about the `mse_initial_*` fields have not been examined by anybody outside this model
+family, so the weight of this section stays that of a same-family result. The pull request was
+merged with a merge commit (`378a9dd`); the chain `r38` passes on `main`.
 
 Mutants M82–M84 (`paired.py`, `ratio_of_means`: variance terms added instead of the paired
 difference, spread of single sessions instead of the standard error, lower end on the linear
