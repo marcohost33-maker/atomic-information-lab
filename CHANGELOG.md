@@ -27,10 +27,12 @@ Changelog; versioning: SemVer.
   discrete filter at comparable cost shrinks at every step and is reversed at the highest level
   in six of eight base settings; at equal `N` it is never behind; the filter's own effective
   number of components tells the side of the reversal in all 40 cells for `N` = 64 and for
-  `N` = 16 (threshold 9/16 of `N`, fitted on R38, common band of 0.012 `N`); the reversal shows
-  in Brier scores without a reference; the reference's own error at the highest level is 4 % to
-  14 % of the smaller candidate error; the sign test certifies the short-plan advantage in every
-  cell.
+  `N` = 16 (threshold 9/16 of `N`, fitted on R38; ten of the 80 differences are not
+  significant, and on the 70 others any threshold between 0.553 `N` and 0.629 `N` separates
+  them; the noise level alone classifies 35 and 36 of the 40 cells); the reversal shows in
+  Brier scores without a reference; a discrete filter of 4096 components differs from the
+  reference by 4 % to 14 % of the smaller candidate error at the highest level; the sign test
+  certifies the short-plan advantage in every cell.
 
 ### Fixed -- R39
 - The effective number of components of the discrete filter -- the predictor of H34 to H37 --
@@ -39,6 +41,9 @@ Changelog; versioning: SemVer.
   M89). The filter code is unchanged; no figure changes.
 - Protocol, *Deviations*: one sentence of the reporting list names figures that campaign S does
   not record (wording only; no rule affected).
+- After a second reading of the texts against the results file: the smallest ratio at level 1
+  is 2.8, not 2.9; statements that said more than the tests carry were corrected (FINDINGS
+  section 13, *Second reading*). No verdict and no stored figure is affected.
 
 ### Added -- R38: blind follow-up of the hybrid line on twelve drawn settings
 - `paired.py`: `ratio_of_means` / `MeanRatio` (factor between two means of paired positive

@@ -828,8 +828,21 @@ def _z(test):
     return test["difference"] / test["std_error"]
 
 
+def _sig(x, digits):
+    """``x`` rounded to that many significant digits, once: what a document may print for it."""
+    return float(f"{x:.{digits - 1}e}")
+
+
+def _printed(span, digits):
+    return tuple(_sig(x, d) for x, d in zip(span, digits, strict=True))
+
+
 def test_results_support_the_statements_made_about_them():
-    """The figures quoted in README, FINDINGS (N-69 to N-74), CHANGELOG and the outcome section of the protocol."""
+    """The figures quoted in README, FINDINGS (N-69 to N-74), CHANGELOG and the outcome section of the protocol.
+
+    Ranges are compared after one rounding of the stored figure to the digits the documents print,
+    so a figure rounded twice (2.847 -> 2.85 -> 2.9) fails here.
+    """
     r = _stored()
     grid, short = _grid(r["campaigns"]["L"]["cells"]), _grid(r["campaigns"]["S"]["cells"])
     keys = sorted(grid)
@@ -837,7 +850,7 @@ def test_results_support_the_statements_made_about_them():
     at = {lv: [(b, lv) for b in BASES] for lv in range(5)}
     ratio = {pair: {k: _ratio(grid[k], pair) for k in keys} for pair in PAIRS}
     mean = {pair: _sides(grid, keys, pair, "mse") for pair in PAIRS}
-    sign64 = _sides(grid, keys, "64", "sign")
+    sign = {pair: _sides(grid, keys, pair, "sign") for pair in PAIRS}
 
     def counts(sides, lv):
         v = [sides[k] for k in at[lv]]
@@ -848,145 +861,192 @@ def test_results_support_the_statements_made_about_them():
 
     # N-70: the ladder
     r64, r16, same = ratio["64"], ratio["16"], ratio["equal"]
-    assert [_span(r64, at[lv]) for lv in range(5)] == [
-        pytest.approx(x, rel=0.02)
-        for x in ((42.4, 7.19e16), (2.85, 3.38e6), (0.727, 108.0), (0.467, 2.37), (0.289, 1.06))
-    ]
+    printed = (((42.0, 7.2e16), (2, 2)), ((2.8, 3.4e6), (2, 2)), ((0.73, 108.0), (2, 3)), ((0.47, 2.4), (2, 2)))
+    assert [_printed(_span(r64, at[lv]), d) for lv, (_x, d) in enumerate(printed)] == [x for x, _d in printed]
+    assert _printed(_span(r64, at[TOP]), (2, 3)) == (0.29, 1.06)
     assert [sum(r64[k] < 1 for k in at[lv]) for lv in range(5)] == [0, 0, 1, 5, 7]
     assert fig["H30"] == (True, 8) and all(r64[b, 4] < r64[b, 3] for b in BASES)  # also from level 4 to 8
     assert [counts(mean["64"], lv) for lv in range(5)] == [(8, 0, 0), (8, 0, 0), (7, 1, 0), (3, 5, 0), (0, 6, 2)]
     assert fig["H31"] == (True, 6)
     assert named(k for k in at[TOP] if mean["64"][k] == 0) == ["s03/x8", "s11/x8"]
-    for b, figures in ((3, (1.06, 0.98, 1.15, 0.16)), (11, (0.99, 0.90, 1.08, 0.79))):
+    for b, figures, z in ((3, (1.06, 0.98, 1.15, 0.16), 1.4), (11, (0.99, 0.90, 1.08, 0.79), -0.3)):
         t = grid[b, TOP]["pairs"]["64"]
         got = (t["ratio"]["ratio"], t["ratio"]["low"], t["ratio"]["high"], t["mse"]["p_value"])
-        assert got == pytest.approx(figures, abs=0.005)
-    assert _span(r64, [k for k in at[TOP] if mean["64"][k] == -1]) == pytest.approx((0.29, 0.70), abs=0.005)
+        assert tuple(round(v, 2) for v in got) == figures and round(_z(t["mse"]), 1) == z
+    assert _printed(_span(r64, [k for k in at[TOP] if mean["64"][k] == -1]), (2, 2)) == (0.29, 0.70)
     low = at[0] + at[1]
     assert fig["H32"] == (True, 16)
     closer = {k: grid[k]["pairs"]["64"]["sign"]["positive"] for k in low}
     assert min(closer.values()) == 286 and _name(*min(closer, key=closer.get)) == "s09/x1"
     first = {b: next((lv for lv in range(5) if r64[b, lv] < 1), None) for b in BASES}
     assert first == {0: 3, 1: 3, 2: 4, 3: None, 8: 3, 9: 2, 10: 3, 11: 4}  # levels 2 / 4 / 8 / never
-    assert [_span(r16, at[lv]) for lv in range(5)] == [
-        pytest.approx(x, rel=0.02)
-        for x in ((5.72, 1.70e10), (1.03, 7.78e3), (0.397, 16.1), (0.206, 0.853), (0.138, 0.777))
-    ]
+    printed = (
+        ((5.7, 1.7e10), (2, 2)),
+        ((1.03, 7.8e3), (3, 2)),
+        ((0.40, 16.0), (2, 2)),
+        ((0.21, 0.85), (2, 2)),
+        ((0.14, 0.78), (2, 2)),
+    )
+    assert [_printed(_span(r16, at[lv]), d) for lv, (_x, d) in enumerate(printed)] == [x for x, _d in printed]
     assert [sum(r16[k] < 1 for k in at[lv]) for lv in range(5)] == [0, 0, 4, 8, 8]
     assert [counts(mean["16"], lv) for lv in range(5)] == [(8, 0, 0), (7, 0, 1), (2, 2, 4), (0, 5, 3), (0, 8, 0)]
+    # README: "below 1 ... significantly in 0, 0, 1, 5 and 6" and "in 0, 0, 2, 5 and 8"
+    assert [counts(mean["64"], lv)[1] for lv in range(5)] == [0, 0, 1, 5, 6]
+    assert [counts(mean["16"], lv)[1] for lv in range(5)] == [0, 0, 2, 5, 8]
     assert all(v > 1 for v in same.values()) and fig["H33"] == (True, (39, 0))
     assert named(k for k in keys if mean["equal"][k] == 0) == ["s01/x8"]
     t = grid[1, TOP]["pairs"]["equal"]
-    assert (t["ratio"]["ratio"], t["mse"]["p_value"]) == pytest.approx((1.04, 0.41), abs=0.005)
-    assert _span(same, at[TOP]) == pytest.approx((1.04, 4.1), abs=0.005)
+    assert (round(t["ratio"]["ratio"], 2), round(t["mse"]["p_value"], 2)) == (1.04, 0.41)
+    assert _printed(_span(same, at[TOP]), (3, 2)) == (1.04, 4.1)
 
     # N-71: the filter's own effective number of components
     ess = {n: {k: grid[k]["cells"][f"discrete-{n}"]["ess"] for k in keys} for n in (64, 16)}
-    assert _span(ess[64], keys) == pytest.approx((1.43, 62.2), rel=0.005)
-    assert _span(ess[16], keys) == pytest.approx((1.43, 16.9), rel=0.005)
-    assert fig["H34"][1] == pytest.approx(-0.983, abs=5e-4)
-    ahead, band, unsettled = {}, {}, {}
+    share = {n: {k: ess[n][k] / n for k in keys} for n in (64, 16)}
+    assert _printed(_span(ess[64], keys), (2, 2)) == (1.4, 62.0)
+    assert _printed(_span(ess[16], keys), (2, 2)) == (1.4, 17.0)
+    assert round(fig["H34"][1], 3) == -0.983
+    ahead, band, settled, zones = {}, {}, {}, {}
     for n, pair, hid, count, top, bottom in ((64, "64", "H35", 27, 35.6, 41.0), (16, "16", "H36", 20, 8.67, 9.11)):
         ahead[n] = [k for k in keys if grid[k]["pairs"][pair]["mse"]["difference"] > 0]
         behind = [k for k in keys if k not in ahead[n]]
         assert fig[hid] == (True, 40) and len(ahead[n]) == count
-        band[n] = (max(ess[n][k] for k in ahead[n]), min(ess[n][k] for k in behind))
-        assert band[n] == pytest.approx((top, bottom), rel=0.002)
-        unsettled[n] = named(k for k in keys if abs(_z(grid[k]["pairs"][pair]["mse"])) < 2)
+        band[n] = (max(share[n][k] for k in ahead[n]), min(share[n][k] for k in behind))
+        assert _printed((band[n][0] * n, band[n][1] * n), (3, 3)) == (top, bottom)
         right = [
-            sum((ess[n][k] < share * n) == (k in ahead[n]) for k in keys)  # the rule with another share of N
-            for share in (0.5, 9 / 16, 0.6)
+            sum((share[n][k] < limit) == (k in ahead[n]) for k in keys)  # the rule with another share of N
+            for limit in (0.5, 9 / 16, 0.6)
         ]
         assert right == {64: [38, 40, 40], 16: [38, 40, 38]}[n]
-        # README, "What follows for use": ahead up to half of N, within a factor 1.5 up to 0.65 N, behind above
-        assert all(ratio[pair][k] > 1 for k in keys if ess[n][k] <= n / 2)
-        near = [ratio[pair][k] for k in keys if n / 2 < ess[n][k] <= 0.65 * n]
-        assert near and all(1 / 1.5 < v < 1.5 for v in near)
-        assert all(ratio[pair][k] < 1 for k in keys if ess[n][k] > 0.65 * n)
-    assert (band[64][0] / 64, band[64][1] / 64) == pytest.approx((0.557, 0.640), abs=6e-4)
-    assert (band[16][0] / 16, band[16][1] / 16) == pytest.approx((0.542, 0.569), abs=6e-4)
-    common = (max(band[64][0] / 64, band[16][0] / 16), min(band[64][1] / 64, band[16][1] / 16))
-    assert common == pytest.approx((0.557, 0.569), abs=6e-4) and common[0] < 9 / 16 < common[1]
-    assert common[1] - common[0] == pytest.approx(0.012, abs=1e-3)  # "a common band of 0.012 N"
+        # the cases the Holm test settles, and the band of thresholds that separates those
+        settled[n] = (
+            max(share[n][k] for k in keys if mean[pair][k] == 1),
+            min(share[n][k] for k in keys if mean[pair][k] == -1),
+        )
+        assert not [k for k in keys if mean[pair][k] != 0 and (share[n][k] < 9 / 16) != (mean[pair][k] == 1)]
+        # README, "What follows for use": the two registered limits, with the counts of this run
+        inside = [k for k in keys if share[n][k] <= 0.25]
+        between = [k for k in keys if 0.25 < share[n][k] < 9 / 16]
+        above = [k for k in keys if share[n][k] >= 9 / 16]
+        assert len(inside) + len(between) + len(above) == 40
+        assert all(ratio[pair][k] > 1 for k in inside + between) and all(ratio[pair][k] < 1 for k in above)
+        zones[n] = (
+            (len(inside), sum(mean[pair][k] == 1 for k in inside)),
+            (len(between), sum(mean[pair][k] == 1 for k in between)),
+            (len(above), sum(mean[pair][k] == -1 for k in above)),
+        )
+        open_above = [k for k in above if mean[pair][k] == 0]
+        assert all(sign[pair][k] == 1 for k in open_above)  # "closer in a significant majority of the sessions"
+        # a baseline: the noise level alone ("ahead up to level ..."), with its best cut-off
+        by_level = [sum((k[1] <= cut) == (k in ahead[n]) for k in keys) for cut in range(-1, 5)]
+        assert max(by_level) == {64: 35, 16: 36}[n] and by_level[{64: 3, 16: 2}[n]] == max(by_level)
+    assert zones == {64: ((18, 18), (9, 8), (13, 12)), 16: ((10, 10), (10, 7), (20, 15))}  # 28/28, 19/15, 33/27
+    assert tuple(round(v, 3) for v in band[64]) == (0.557, 0.640) and tuple(round(v, 3) for v in band[16]) == (
+        0.542,
+        0.569,
+    )
+    common = (max(band[64][0], band[16][0]), min(band[64][1], band[16][1]))
+    assert common == (band[64][0], band[16][1]) and common[0] < 9 / 16 < common[1]
+    assert round(common[1] - common[0], 4) == 0.0125  # "a common band of 0.0125 N"
+    edge = {64: max(ahead[64], key=share[64].get), 16: min((k for k in keys if k not in ahead[16]), key=share[16].get)}
+    assert (_name(*edge[64]), _name(*edge[16])) == ("s03/x8", "s10/x2")
+    assert mean["64"][edge[64]] == 0 and mean["16"][edge[16]] == 0  # both edges are unsettled cells
+    assert tuple(round(v, 3) for v in settled[64]) == (0.553, 0.640)
+    assert tuple(round(v, 3) for v in settled[16]) == (0.469, 0.629)  # together: 0.553 N to 0.629 N
+    unsettled = {n: named(k for k in keys if mean[pair][k] == 0) for n, pair in ((64, "64"), (16, "16"))}
     assert unsettled[64] == ["s03/x8", "s11/x8"]
-    assert unsettled[16] == ["s01/x2", "s03/x4", "s09/x1", "s10/x2", "s11/x2", "s11/x4"]  # eight of the 80
+    assert unsettled[16] == ["s01/x2", "s02/x4", "s03/x2", "s03/x4", "s09/x1", "s10/x2", "s11/x2", "s11/x4"]
+    open_shares = [share[n][k] for n, pair in ((64, "64"), (16, "16")) for k in keys if mean[pair][k] == 0]
+    assert len(open_shares) == 10 and (round(min(open_shares), 2), round(max(open_shares), 2)) == (0.41, 0.69)
+    levels = [float(k[1]) for k in keys]
+    assert round(_rank_correlation(levels, [r64[k] for k in keys]), 3) == -0.894
     assert fig["H37"][0] is True
     (zone64, least64), (zone16, least16) = fig["H37"][1]
-    assert (zone64, zone16) == (18, 10) and (least64, least16) == pytest.approx((6.07, 18.5), rel=0.002)
+    assert (zone64, zone16) == (18, 10) and (_sig(least64, 3), _sig(least16, 3)) == (6.07, 18.5)
 
     # N-72: without a reference; the reference at the highest level
     for pair, figures in (("16", (7.2, 6.1, -2.8, -13.2, -22.9)), ("64", (4.7, 6.0, 0.8, -2.7, -5.4))):
         pooled = [_pooled(grid[k]["pairs"][pair]["brier"] for k in at[lv]) for lv in range(5)]
-        assert pooled == pytest.approx(figures, abs=0.05)
-    assert fig["H38"][1] == pytest.approx((-22.92, 7.227), abs=5e-3)  # the outcome table quotes +7.23
+        assert tuple(round(v, 1) for v in pooled) == figures
+    assert (round(fig["H38"][1][0], 1), round(fig["H38"][1][1], 2)) == (-22.9, 7.23)
     for lv, reference, excess in (
-        (TOP, 0.1241, (0.0113, 0.0026, 0.0013, 0.0007)),
+        (TOP, 0.1241, (1.13e-2, 2.6e-3, 1.3e-3, 7e-4)),
         (0, 0.0333, (6.5e-5, 8.4e-4, 7.7e-7, 2.3e-4)),
     ):
         base = fsum(grid[k]["reference"]["brier"] for k in at[lv]) / len(BASES)
-        assert base == pytest.approx(reference, abs=5e-5)
-        for label, want in zip(("discrete-16", "optimal-64", "discrete-64", "optimal-256"), excess, strict=True):
-            got = fsum(grid[k]["cells"][label]["brier"] for k in at[lv]) / len(BASES) - base
-            assert got == pytest.approx(want, abs=5e-5 if lv == TOP else 0.0, rel=0.0 if lv == TOP else 0.02)
+        assert round(base, 4) == reference
+        got = [
+            fsum(grid[k]["cells"][label]["brier"] for k in at[lv]) / len(BASES) - base
+            for label in ("discrete-16", "optimal-64", "discrete-64", "optimal-256")
+        ]
+        digits = (3, 2, 2, 1) if lv == TOP else (2, 2, 2, 2)  # 0.0113, 0.0026, 0.0013, 0.0007
+        assert _printed(got, digits) == excess
     subsets = [grid[k]["subset"] for k in at[TOP]]
     factors = [s["mse_optimal_256"] / s["mse_optimal_4096"] for s in subsets]
-    assert fig["H39"][0] is True and (min(factors), max(factors)) == pytest.approx((5.95, 10.4), rel=0.005)
+    assert fig["H39"][0] is True and _printed((min(factors), max(factors)), (3, 3)) == (5.95, 10.4)
     large = [s["mse_discrete_4096"] for s in subsets]
-    assert (min(large), max(large)) == pytest.approx((2.7e-5, 1.4e-4), rel=0.02)
-    share = [
+    assert _printed((min(large), max(large)), (2, 2)) == (2.7e-5, 1.4e-4)
+    of_smaller = [
         s["mse_discrete_4096"] / min(grid[k]["cells"][c]["mse"] for c in PAIRS["64"])
         for k, s in zip(at[TOP], subsets, strict=True)
     ]
-    assert (min(share), max(share)) == pytest.approx((0.04, 0.14), abs=0.005)  # "4 % to 14 %"
-    implied = [(16.0 - f) / (16.0 * (f - 1.0)) for f in factors]
+    assert (round(min(of_smaller), 2), round(max(of_smaller), 2)) == (0.04, 0.14)  # "4 % to 14 %"
+    implied = [(16.0 - f) / (15.0 * f) for f in factors]  # share of the measured error of optimal-256
     direct = [s["mse_discrete_4096"] / s["mse_optimal_256"] for s in subsets]
-    assert (min(implied), max(implied)) == pytest.approx((0.037, 0.127), abs=5e-4)
-    assert (min(direct), max(direct)) == pytest.approx((0.041, 0.140), abs=5e-4)
-    assert all(1.0 < d / i < 1.4 for d, i in zip(direct, implied, strict=True))
-    assert max(grid[k]["reference"]["ess"] for k in at[TOP]) == pytest.approx(898, abs=0.5)
+    assert (round(min(implied), 3), round(max(implied), 3)) == (0.036, 0.112)
+    assert (round(min(direct), 3), round(max(direct), 3)) == (0.041, 0.140)
+    gap = [d / i for d, i in zip(direct, implied, strict=True)]
+    assert (round(min(gap), 2), round(max(gap), 2)) == (1.09, 1.45)  # the same-family figure is the larger in all
+    for b, of_error, of_difference in ((3, 0.04, 0.06), (11, 0.06, 0.01)):  # the two undecided cells of level 8
+        i = BASES.index(b)
+        assert round(direct[i], 2) == of_error and round(abs(r64[b, TOP] - 1.0), 2) == of_difference
+    assert round(max(grid[k]["reference"]["ess"] for k in at[TOP])) == 898
 
     # N-73: the sign test on short plans, and the two tests near the reversal
     cells = [short[k] for k in keys]
+    shares = {k: short[k]["sign"]["share"] for k in keys}
+    between_means = {k: short[k]["factor_optimal_over_discrete"] for k in keys}
+    on_mean = {k: short[k]["optimal_minus_discrete"] for k in keys}
     assert _span({k: short[k]["exact_components"] for k in keys}, keys) == (128.0, 2048.0)
     assert fig["H40"] == (True, 40) and not any(c["sign"]["ties"] for c in cells)
-    assert _span({k: short[k]["sign"]["share"] for k in keys}, keys) == pytest.approx((0.833, 1.0), abs=5e-4)
-    assert _span({k: short[k]["factor_optimal_over_discrete"] for k in keys}, keys) == pytest.approx(
-        (13.0, 2.6e7), rel=0.02
-    )
-    on_mean = [c["optimal_minus_discrete"] for c in cells]
-    assert all(_holm([t["p_value"] for t in on_mean])) and all(t["difference"] > 0 for t in on_mean)
-    assert max(t["p_value"] for t in on_mean) == pytest.approx(0.0047, abs=5e-5)
-    for lv, shares, between_means, z in (
-        (TOP, (0.833, 0.992), (13.0, 768.0), (12.7, 18.8)),
-        (0, (0.993, 1.0), (1.5e3, 2.6e7), (2.8, 13.3)),
+    assert _span(shares, keys) == (0.833, 1.0)
+    assert _printed(_span(between_means, keys), (2, 2)) == (13.0, 2.6e7)
+    assert all(_holm([on_mean[k]["p_value"] for k in keys])) and all(t["difference"] > 0 for t in on_mean.values())
+    assert round(max(t["p_value"] for t in on_mean.values()), 4) == 0.0047
+    for lv, span, factor, z, difference, spread in (
+        (TOP, (0.833, 0.992), (13.0, 768.0), (12.7, 18.8), (8.7e-3, 1.5e-2), (1.7, 2.5)),
+        (0, (0.993, 1.0), (1.5e3, 2.6e7), (2.8, 13.3), (1.8e-4, 7.0e-3), (2.4, 11.0)),
     ):
-        assert _span({k: short[k]["sign"]["share"] for k in keys}, at[lv]) == pytest.approx(shares, abs=5e-4)
-        got = _span({k: short[k]["factor_optimal_over_discrete"] for k in keys}, at[lv])
-        assert got == pytest.approx(between_means, rel=0.03)
-        assert _span({k: _z(short[k]["optimal_minus_discrete"]) for k in keys}, at[lv]) == pytest.approx(z, abs=0.05)
+        assert _span(shares, at[lv]) == span
+        assert _printed(_span(between_means, at[lv]), (2, 3 if lv == TOP else 2)) == factor
+        assert tuple(round(v, 1) for v in _span({k: _z(on_mean[k]) for k in keys}, at[lv])) == z
+        assert _printed(_span({k: on_mean[k]["difference"] for k in keys}, at[lv]), (2, 2)) == difference
+        relative = {k: sqrt(short[k]["sessions"]) / _z(on_mean[k]) for k in keys}  # sd of the differences / mean
+        assert _printed(_span(relative, at[lv]), (2, 2)) == spread
+    assert all(on_mean[b, 0]["difference"] < on_mean[b, TOP]["difference"] for b in BASES)
     r38 = json.loads((ROOT / "docs/HYBRID_BLIND_RESULTS.json").read_text(encoding="utf-8"))
     failed = [int(k[1:]) for k, t in r38["predictions"]["H17"]["tests"].items() if not t["holm_rejected"]]
     noise = sorted(r38["setting"]["settings"][i]["noise_factor"] for i in failed)
-    assert len(noise) == 3 and (noise[0], noise[-1]) == pytest.approx((0.53, 0.69), abs=0.005)
+    assert len(noise) == 3 and (round(noise[0], 2), round(noise[-1], 2)) == (0.53, 0.69)
     assert LEVELS[0] <= noise[0] and noise[-1] <= LEVELS[1]  # "a range the ladder covers"
     assert fig["H41"] == (True, 0)
+    assert not [k for k in keys if mean["16"][k] * sign["16"][k] == -1]  # the other pair, not asked by H41
     t = grid[0, 3]["pairs"]["64"]
-    assert (t["sign"]["positive"], sign64[0, 3], mean["64"][0, 3]) == (167, 0, -1)
-    assert (t["ratio"]["ratio"], _z(t["mse"])) == pytest.approx((0.84, -3.0), abs=0.05)
+    assert (t["sign"]["positive"], sign["64"][0, 3], mean["64"][0, 3]) == (167, 0, -1)
+    assert (round(t["ratio"]["ratio"], 2), round(_z(t["mse"]), 1)) == (0.84, -3.0)
     t = grid[11, TOP]["pairs"]["64"]
-    assert (t["sign"]["positive"], sign64[11, TOP]) == (180, 1) and t["ratio"]["ratio"] == pytest.approx(
-        0.99, abs=0.005
-    )
+    assert (t["sign"]["positive"], sign["64"][11, TOP]) == (180, 1) and round(t["ratio"]["ratio"], 2) == 0.99
     split = {
-        pair: named(
+        pair: [
             k
             for k in keys
             if (grid[k]["pairs"][pair]["sign"]["positive"] > grid[k]["pairs"][pair]["sign"]["negative"])
             != (grid[k]["pairs"][pair]["mse"]["difference"] > 0)
-        )
+        ]
         for pair in ("64", "16")
     }
-    assert split == {"64": ["s00/x4", "s11/x8"], "16": ["s01/x2", "s02/x4", "s03/x4", "s10/x2", "s11/x4"]}
+    assert named(split["64"]) == ["s00/x4", "s11/x8"]
+    assert named(split["16"]) == ["s01/x2", "s02/x4", "s03/x4", "s10/x2", "s11/x4"]
+    assert all(sign["16"][k] == 1 and mean["16"][k] == 0 for k in split["16"])
     for pair, (sampled, discrete) in PAIRS.items():  # post hoc: the discrete filter's errors are the more skewed
         for k in keys:
             c = grid[k]["cells"]
@@ -1003,7 +1063,7 @@ def test_results_support_the_statements_made_about_them():
     # post hoc: at high noise the ratio orders the base settings by the drift variance of the offset
     drift = {b["index"]: b["bias_drift_var"] for b in r["setting"]["bases"]}
     by_drift = [_rank_correlation([drift[b] for b in BASES], [r64[b, lv] for b in BASES]) for lv in range(5)]
-    assert by_drift == pytest.approx((-0.43, -0.43, -0.40, -0.83, -0.95), abs=0.006)
+    assert tuple(round(v, 2) for v in by_drift) == (-0.43, -0.43, -0.40, -0.83, -0.95)
 
     # cost
     for pair, figures in (("64", (1.21, 1.47)), ("16", (1.08, 1.30))):
@@ -1012,7 +1072,7 @@ def test_results_support_the_statements_made_about_them():
             k: grid[k]["cells"][sampled]["seconds_per_session"] / grid[k]["cells"][discrete]["seconds_per_session"]
             for k in keys
         }
-        assert _span(times, keys) == pytest.approx(figures, abs=0.005)
+        assert tuple(round(v, 2) for v in _span(times, keys)) == figures
     cpu = r["cpu_seconds_machine_dependent"]
     assert round((cpu["L"] + cpu["S"]) / 60.0) == 139 and int(cpu["L"] / 60.0) == 137
 
@@ -1022,6 +1082,7 @@ def test_results_support_the_statements_made_about_them():
     assert frozen.count("| not met") == 1 and "96 sessions of L" in frozen
 
     # the documents say what was just computed
+    ladder = "42 to 7.2e16 (level 0.5), 2.8 to 3.4e6 (level 1), 0.73 to 108 (level 2), 0.47 to 2.4 (level 4), "
     quoted = {
         "outcome": (
             _flat(PROTOCOL, "\n## Outcome"),
@@ -1042,15 +1103,16 @@ def test_results_support_the_statements_made_about_them():
                 "pooled z -22.9 at level 8 (limit -4) and +7.23 at level 0.5",
                 "between 5.95 and 10.4",
                 "83.3 % to 100 %",
-                (
-                    "42 to 7.2e16 (level 0.5), 2.9 to 3.4e6 (level 1), 0.73 to 108 (level 2), "
-                    "0.47 to 2.4 (level 4), 0.29 to 1.06 (level 8)"
-                ),
+                ladder + "0.29 to 1.06 (level 8)",
                 "below 1 in 0, 0, 1, 5 and 7",
                 "5.7 to 1.7e10, 1.03 to 7.8e3, 0.40 to 16, 0.21 to 0.85, 0.14 to 0.78; below 1 in 0, 0, 4, 8 and 8",
                 "between 1.04 and 4.1",
+                "in two cells for N = 64 (`s03/x8`, `s11/x8`) and in eight for N = 16",
                 "between 0.557 N and 0.640 N",
                 "between 0.542 N and 0.569 N",
+                "the common band is 0.0125 N wide",
+                "between 0.553 N and 0.629 N",
+                "classifies 35 (N = 64) and 36 (N = 16) of the 40 cells",
                 "+4.7, +6.0, +0.8, -2.7, -5.4",
                 "+6.1 (level 1), -2.8 (level 2), -13.2 (level 4)",
                 "2.7e-5 to 1.4e-4",
@@ -1070,10 +1132,7 @@ def test_results_support_the_statements_made_about_them():
                 "would expect 0.141",
                 "a probability of 0.08",
                 "twelve predictions, twelve confirmed",
-                (
-                    "42 to 7.2e16 (level 0.5), 2.9 to 3.4e6 (level 1), 0.73 to 108 (level 2), "
-                    "0.47 to 2.4 (level 4), 0.29 to 1.06 (level 8)"
-                ),
+                ladder + "0.29 to 1.06 (level 8)",
                 "below 1 in 0, 0, 1, 5 and 7",
                 "8/0/0, 8/0/0, 7/1/0, 3/5/0, 0/6/2",
                 "ratio of 1.06, interval 0.98 to 1.15",
@@ -1091,10 +1150,16 @@ def test_results_support_the_statements_made_about_them():
                 "20 cells ahead with at most 8.67, 20 behind with at least 9.11",
                 "the 18 cells with `E_64` at most 16 have `R64` of at least 6.07",
                 "the 10 cells with `E_16` at most 4 have `R16` of at least 18.5",
+                "not settled in ten of the 80 cases",
+                "between 0.41 `N` and 0.69 `N`",
+                "between 0.553 `N` and 0.629 `N`",
                 "between 0.557 `N` and 0.640 `N`",
                 "between 0.542 `N` and 0.569 `N`",
-                "a common band of 0.012 `N`",
+                "a common band of 0.0125 `N`",
                 "classify 38 and 40 cells (`N` = 64) and 38 and 38 (`N` = 16)",
+                "right in 35 of 40 cells for `N` = 64",
+                "in 36 of 40 for `N` = 16",
+                "is −0.894",
                 "+7.2, +6.1, −2.8, −13.2 and −22.9",
                 "+4.7, +6.0, +0.8, −2.7, −5.4",
                 "0.0113 (`discrete-16`), 0.0026 (`optimal-64`), 0.0013 (`discrete-64`) and 0.0007 (`optimal-256`)",
@@ -1102,9 +1167,12 @@ def test_results_support_the_statements_made_about_them():
                 "5.95 to 10.4",
                 "2.7e-5 to 1.4e-4",
                 "4 % to 14 %",
-                "3.7 % to 12.7 %",
+                "3.6 % to 11.2 %",
                 "4.1 % to 14.0 %",
-                "within a factor of 1.4",
+                "a factor of 1.09 to 1.45",
+                "(z = +1.4 and −0.3)",
+                "(4 % and 6 % of the error of `optimal-256`)",
+                "(6 % and 1 %)",
                 "ratios of 0.29 to 0.70",
                 "83.3 % to 100 %",
                 "between 13 and 2.6e7",
@@ -1113,6 +1181,8 @@ def test_results_support_the_statements_made_about_them():
                 "from 13–768 to 1.5e3–2.6e7",
                 "from 12.7–18.8 to 2.8–13.3",
                 "p = 0.0047",
+                "(1.8e-4 to 7.0e-3 against 8.7e-3 to 1.5e-2)",
+                "2.4 to 11 times their mean at level 0.5 and 1.7 to 2.5 times at level 8",
                 "167 of 300",
                 "180 of 300",
                 "rank correlation −0.95; −0.83 at level 4; −0.43 to −0.40",
@@ -1120,6 +1190,9 @@ def test_results_support_the_statements_made_about_them():
                 "139 CPU-minutes",
                 "1.21 to 1.47",
                 "1.08 to 1.30",
+                "from 0.553 `N` to 0.629 `N`",
+                "classifies 35 and 36 of the 40 cells",
+                "is 2.847 and had been written 2.9",
                 "89 in total",
             ),
         ),
@@ -1131,29 +1204,32 @@ def test_results_support_the_statements_made_about_them():
                 "9.8 expected confirmations",
                 "Brier score is 0.042",
                 "would expect 0.141",
-                (
-                    "42 to 7.2e16 at level 0.5, 2.9 to 3.4e6 at level 1, 0.73 to 108 at level 2, "
-                    "0.47 to 2.4 at level 4 and 0.29 to 1.06 at level 8"
-                ),
-                "below 1 in 0, 0, 1, 5 and 7",
-                "below 1 in 0, 0, 4, 8 and 8",
+                "42 to 7.2e16 at level 0.5, 2.8 to 3.4e6 at level 1, 0.73 to 108 at level 2, "
+                "0.47 to 2.4 at level 4 and 0.29 to 1.06 at level 8",
+                "below 1 in 0, 0, 1, 5 and 7 of the eight base settings, significantly in 0, 0, 1, 5 and 6",
+                "below 1 in 0, 0, 4, 8 and 8 base settings, significantly in 0, 0, 2, 5 and 8",
                 "between 1.04 and 4.1 at level 8",
                 "correlation −0.983",
                 "right in 40 of 40 cells for `N` = 64 and in 40 of 40 for `N` = 16",
                 "at least 6 (`N` = 64, 18 cells) and 18 (`N` = 16, 10 cells)",
-                "in eight of the 80 cases",
+                "In ten of the 80 cases the difference is not significant",
+                "between 0.553 `N` and 0.629 `N`",
                 "between 0.557 `N` and 0.569 `N`",
                 "classify 38 and 40 cells for `N` = 64 and 38 and 38 for `N` = 16",
+                "classifies 35 and 36 of the 40 cells",
                 "+7.2 at level 0.5 and −22.9 at level 8",
                 "`discrete-64` lies 0.0013 and `optimal-256` 0.0007 above the reference's Brier score of 0.124",
                 "(0.0113 against 0.0026)",
                 "6 to 10 times closer",
-                "4 % to 14 %",
+                "by 4 % to 14 % of the smaller candidate error",
                 "ratios of 0.29 to 0.70",
                 "83 % to 100 %",
-                "falls to 2.8",
-                "1.5e3 to 2.6e7",
+                "1.5e3 to 2.6e7 at the lowest level, where its z falls to 2.8",
                 "(two cells for `N` = 64, five for `N` = 16)",
+                "significantly in all 28 cases",
+                "ahead in all 19, significantly in 15",
+                "the larger one in all 33, significantly in 27",
+                "in the six others it was still closer in a significant majority of the sessions",
                 "1.1 to 1.5 times as long",
             ),
         ),
@@ -1162,14 +1238,20 @@ def test_results_support_the_statements_made_about_them():
             (
                 "twelve confirmed",
                 "reversed at the highest level in six of eight base settings",
-                "common band of 0.012 `N`",
-                "4 % to 14 %",
+                "ten of the 80 differences are not significant",
+                "between 0.553 `N` and 0.629 `N`",
+                "classifies 35 and 36 of the 40 cells",
+                "by 4 % to 14 % of the smaller candidate error",
+                "is 2.8, not 2.9",
                 "89 in total",
             ),
         ),
     }
     missing = {name: [q for q in phrases if q not in text] for name, (text, phrases) in quoted.items()}
     assert not any(missing.values()), missing
+    stale = ("2.9 to 3.4e6", "0.012 `N`", "0.012 N", "eight of the 80")  # corrected after the second reading
+    for name, (text, _phrases) in quoted.items():
+        assert not [s for s in stale if s in text], name
     readme = _flat("README.md")
     assert f"chain `r39` with {len(CONTROLS) - 1} fabricated broken histories" in readme
     assert "Mutants M85–M89." in readme and "findings N-69–N-74" in readme

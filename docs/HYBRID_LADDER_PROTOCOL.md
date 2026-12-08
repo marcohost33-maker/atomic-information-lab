@@ -311,7 +311,8 @@ session, no base setting and no level added, dropped or re-drawn.
 
 **Twelve of twelve predictions CONFIRMED.** The stated probabilities expected 9.8 confirmations;
 their Brier score is 0.042 (a constant 0.5 scores 0.25; a forecaster whose probabilities were
-exactly right would expect 0.141). The forecasts were too cautious.
+exactly right would expect 0.141). Every outcome fell on the side the forecasts leaned to;
+twelve forecasts whose outcomes depend on each other cannot show that they were too low.
 
 | ID | Stated probability | Verdict | Figures |
 |---|---|---|---|
@@ -328,20 +329,24 @@ exactly right would expect 0.141). The forecasts were too cautious.
 | H40 | 0.95 | CONFIRMED | 40 of 40 cells; `discrete-16` closer in 83.3 % to 100 % of the sessions |
 | H41 | 0.85 | CONFIRMED | no cell with opposite rejections |
 
-Reported without a prediction, and needed to read the verdicts:
+Reported without a prediction, and needed to read the verdicts. The ranges, counts and bands
+below are summaries made after the run from the per-cell figures the protocol lists:
 
 * `R64` per level, smallest to largest over the eight base settings: 42 to 7.2e16 (level 0.5),
-  2.9 to 3.4e6 (level 1), 0.73 to 108 (level 2), 0.47 to 2.4 (level 4), 0.29 to 1.06 (level 8).
+  2.8 to 3.4e6 (level 1), 0.73 to 108 (level 2), 0.47 to 2.4 (level 4), 0.29 to 1.06 (level 8).
   It is below 1 in 0, 0, 1, 5 and 7 of the eight cells of a level. `R16`: 5.7 to 1.7e10, 1.03
   to 7.8e3, 0.40 to 16, 0.21 to 0.85, 0.14 to 0.78; below 1 in 0, 0, 4, 8 and 8 cells.
 * With the same number of components the ratio MSE(optimal-64) / MSE(discrete-64) is above 1 in
   all 40 cells; at level 8 it lies between 1.04 and 4.1.
 * H35 and H36 are right in all 40 cells, but the sign of the mean difference is not settled in
-  every one of them: for N = 64 two cells have |z| below 2 (`s03/x8` +1.4, `s11/x8` -0.3), for
-  N = 16 six cells (`s01/x2`, `s03/x4`, `s09/x1`, `s10/x2`, `s11/x2`, `s11/x4`). Any threshold
-  between 0.557 N and 0.640 N separates the 40 cells for N = 64, any between 0.542 N and
-  0.569 N for N = 16; the registered 0.5625 N lies in both bands, and the common band is
-  narrow.
+  every one of them: by the Holm test over the 40 cells the difference is not significant in
+  two cells for N = 64 (`s03/x8`, `s11/x8`) and in eight for N = 16 (`s01/x2`, `s02/x4`,
+  `s03/x2`, `s03/x4`, `s09/x1`, `s10/x2`, `s11/x2`, `s11/x4`). Any threshold between 0.557 N
+  and 0.640 N classifies the 40 cells for N = 64, any between 0.542 N and 0.569 N for N = 16;
+  the registered 0.5625 N lies in both bands, the common band is 0.0125 N wide and both its
+  edges are set by cells without a significant difference. On the 70 cases with a significant
+  difference any threshold between 0.553 N and 0.629 N separates them. The noise level alone
+  classifies 35 (N = 64) and 36 (N = 16) of the 40 cells.
 * Pooled z of the Brier differences for the pair with 64 and 256 particles (optimal-256 minus
   discrete-64), levels 0.5 to 8: +4.7, +6.0, +0.8, -2.7, -5.4. For the pair of H38 at the three
   levels it did not use: +6.1 (level 1), -2.8 (level 2), -13.2 (level 4).

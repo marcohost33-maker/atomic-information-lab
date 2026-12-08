@@ -765,16 +765,18 @@ from runs on the twelve settings of R38 at the same five levels; the committed e
 (`docs/HYBRID_LADDER_EXPLORATION.json`) shows the registered rules applied to them: eleven hold
 there, H31 does not (5 of 12 base settings at 96 sessions, 8 required). The stated
 probabilities summed to 9.8 expected confirmations; their Brier score is 0.042 -- a constant
-0.5 scores 0.25, exactly right probabilities would expect 0.141. The forecasts were too
-cautious, and twelve of twelve is what rules fitted in the same region should give.
+0.5 scores 0.25, exactly right probabilities would expect 0.141. Twelve forecasts whose
+outcomes depend on each other cannot show that those probabilities were too low; and because
+every threshold had been fitted in the same region, twelve of twelve is to be read with reserve.
 
 * **Noise alone turns the order** (H30–H33; N-70). `R64`, the squared error of `optimal-256`
   over that of `discrete-64` against the reference, falls at every step of the ladder in every
-  base setting: 42 to 7.2e16 at level 0.5, 2.9 to 3.4e6 at level 1, 0.73 to 108 at level 2,
-  0.47 to 2.4 at level 4 and 0.29 to 1.06 at level 8. It is below 1 in 0, 0, 1, 5 and 7 of the
-  eight base settings. At level 8 `discrete-64` is significantly less accurate in six of them
-  and the two others are undecided (1.06 and 0.99). The smaller pair, `discrete-16` against
-  `optimal-64`, turns earlier: below 1 in 0, 0, 4, 8 and 8 base settings. With the *same*
+  base setting (H30 asked for every step but the last): 42 to 7.2e16 at level 0.5, 2.8 to 3.4e6
+  at level 1, 0.73 to 108 at level 2, 0.47 to 2.4 at level 4 and 0.29 to 1.06 at level 8. It is
+  below 1 in 0, 0, 1, 5 and 7 of the eight base settings, significantly in 0, 0, 1, 5 and 6; at
+  level 8 the two others are undecided (1.06 and 0.99). The smaller pair, `discrete-16` against
+  `optimal-64`, turns earlier: below 1 in 0, 0, 4, 8 and 8 base settings, significantly in 0,
+  0, 2, 5 and 8. With the *same*
   number of components the discrete filter is never behind: the ratio is above 1 in all 40
   cells, between 1.04 and 4.1 at level 8. The reversal of R38 is the rule at high noise, and it
   comes from the fourfold number of particles.
@@ -785,38 +787,46 @@ cautious, and twelve of twelve is what rules fitted in the same region should gi
   filter with four times the particles exactly if `E_N` is below 9/16 of `N`" is right in 40 of
   40 cells for `N` = 64 and in 40 of 40 for `N` = 16. Where `E_N` is at most a quarter of `N`,
   the discrete filter is ahead by a factor of at least 6 (`N` = 64, 18 cells) and 18 (`N` = 16,
-  10 cells). The limits belong to the result: the threshold was fitted on the settings of R38
-  and nothing derives it; in eight of the 80 cases the sign of the difference is itself
-  uncertain (\|z\| below 2); and only thresholds between 0.557 `N` and 0.569 `N` separate all
-  80 -- 0.5 `N` and 0.6 `N` classify 38 and 40 cells for `N` = 64 and 38 and 38 for `N` = 16.
+  10 cells). The limits belong to the result, and all of them were read after the run. The
+  threshold was fitted on the settings of R38 and nothing derives it. In ten of the 80 cases
+  the difference is not significant, so "right" means the sign of a point estimate there. On
+  the 70 settled cases any threshold between 0.553 `N` and 0.629 `N` does as well; on all 80
+  only one between 0.557 `N` and 0.569 `N` -- 0.5 `N` and 0.6 `N` classify 38 and 40 cells for
+  `N` = 64 and 38 and 38 for `N` = 16. And the noise level alone classifies 35 and 36 of the 40
+  cells: `E_N` adds five and four, without being told the level.
 * **It shows without a reference, and the reference holds** (H38, H39; N-72). In Brier scores
   against the simulated bit the pooled z of `optimal-64` minus `discrete-16` is +7.2 at level
   0.5 and −22.9 at level 8. In size the reversal is small for `N` = 64 -- at level 8
   `discrete-64` lies 0.0013 and `optimal-256` 0.0007 above the reference's Brier score of
   0.124 -- and larger for `N` = 16 (0.0113 against 0.0026). With 4096 instead of 256 particles
   the optimal proposal is 6 to 10 times closer to the reference (an exact reference would give
-  16): at level 8 the reference's own error is 4 % to 14 % of the smaller candidate error,
-  enough to leave two cells undecided, not enough to produce ratios of 0.29 to 0.70.
+  16), and a discrete filter of 4096 components differs from the reference by 4 % to 14 % of
+  the smaller candidate error at level 8: an error of that size blurs ratios near 1 and cannot
+  produce ratios of 0.29 to 0.70.
 * **A sign test for short plans** (H40, H41; N-73). On ten readings `discrete-16` is closer to
   the exact filter than `optimal-16` in 83 % to 100 % of the sessions, in all 40 cells. The
-  test on the mean rejects everywhere too, yet it is weakest where the difference is largest:
-  its z falls to 2.8 at the lowest level, where the factor between the mean squared errors is
-  1.5e3 to 2.6e7. On long plans the two tests never reject in opposite directions, but near
-  the reversal the majority of the sessions and the mean can disagree (two cells for `N` = 64,
-  five for `N` = 16): the discrete filter is closer in the typical session than on average.
+  test on the mean rejects everywhere too, yet it is weakest where the factor between the mean
+  squared errors is largest (1.5e3 to 2.6e7 at the lowest level, where its z falls to 2.8):
+  there a few sessions carry the difference. On long plans the two tests never reject in
+  opposite directions, but near the reversal the majority of the sessions and the mean can
+  disagree (two cells for `N` = 64, five for `N` = 16): the discrete filter is closer in the
+  typical session than on average.
 * **A gap in the tests, found after the run** (N-74). The definition of `E_N`, from which four
   rules predict, was not pinned by any test when it was registered: computing it after the cut,
   or as the inverse of the largest weight, went unnoticed by the suite. `tests/test_r39_ess.py`
   now checks it against an enumeration of all bit paths. No figure changes.
 
-**What follows for use.** `discrete` stays the default at equal `N`. Whether a sampled filter
-with more particles would do better can be read from the run itself: average `trace.ess` over
-the readings. In the cells of this run the discrete filter was ahead whenever that average was
-at most half of `N` (by a factor of 6 or more below a quarter of `N`), within a factor of 1.5 of
-`optimal` with four times the particles between 0.5 `N` and 0.65 `N`, and behind above 0.65 `N`
--- where `optimal` took 1.1 to 1.5 times as long. This is a rule of thumb for the declared
-parameter region, for `N` = 16 and 64 and for 200 readings; it is not derived, and the effective
-sample size is no efficiency in general (Elvira, Martino & Robert 2022, doi:10.1111/insr.12500).
+**What follows for use.** `discrete` stays the default at equal `N`. Whether `optimal` with
+four times the particles would do better can be read from the run itself: average `trace.ess`
+over the readings and compare it with `N`. The two limits are the registered ones, a quarter
+and 9/16 of `N`, fitted on the settings of R38; the counts describe this run. At or below a
+quarter of `N` the discrete filter was ahead by a factor of at least 6, significantly in all 28
+cases. Between a quarter and 9/16 of `N` it was ahead in all 19, significantly in 15. At or
+above 9/16 of `N` its mean squared error was the larger one in all 33, significantly in 27; in
+the six others it was still closer in a significant majority of the sessions. `optimal` took
+1.1 to 1.5 times as long. This is a rule of thumb for the declared parameter region, for `N` =
+16 and 64 and for 200 readings; it is not derived, and the effective sample size is no
+efficiency in general (Elvira, Martino & Robert 2022, doi:10.1111/insr.12500).
 New in the package: `sign_test` (exact binomial sign test over sessions; Dixon & Mood 1946,
 doi:10.1080/01621459.1946.10501898) and `spearman` (rank correlation with average ranks;
 Spearman 1904, doi:10.2307/1412159).
