@@ -5,6 +5,41 @@ Changelog; versioning: SemVer.
 
 ## [Unreleased]
 
+### Added -- R39: noise ladder for the hybrid line (eight new settings, five noise levels)
+- `paired.py`: `sign_test` / `SignTest` (exact two-sided binomial sign test over sessions, ties
+  dropped) and `spearman` (rank correlation with average ranks); public exports.
+- Pre-registered run: `docs/HYBRID_LADDER_PROTOCOL.md`, `scripts/hybrid_ladder.py` and the
+  exploration on the settings of R38 (`scripts/hybrid_ladder_explore.py`,
+  `docs/HYBRID_LADDER_EXPLORATION.json`) committed before the run (`1a5b211`), results
+  `docs/HYBRID_LADDER_RESULTS.json` (`b671815`). Eight base settings drawn by the rule of R38
+  (four with, four without reference readings), each at the noise factors 0.5, 1, 2, 4 and 8;
+  campaigns L (200 readings, reference `discrete-1024`) and S (10 readings, exact reference).
+  H30-H41 with stated probabilities and thresholds fitted on the settings of R38: twelve
+  confirmed. The runner also offers `--replay-r38` (four stored R38 figures bit for bit),
+  `--structure-only` (a dry run on pilot settings that prints no figure) and `--settings`.
+- `scripts/verify_preregistration.py --chain r39` (design digest recomputed; base settings,
+  levels, session counts and the cells of both campaigns, including the cells that carry the
+  large filters); `--chain all` and CI include it.
+- Tests: `tests/test_r39_tools.py`, `tests/test_r39_runner.py`, `tests/test_r39_results.py`,
+  `tests/test_r39_ess.py`; `component_weights` in the path-enumeration oracle; mutants M85-M89
+  (89 in total).
+- Findings N-69 to N-74 (FINDINGS section 13): with the noise varied alone the advantage of the
+  discrete filter at comparable cost shrinks at every step and is reversed at the highest level
+  in six of eight base settings; at equal `N` it is never behind; the filter's own effective
+  number of components tells the side of the reversal in all 40 cells for `N` = 64 and for
+  `N` = 16 (threshold 9/16 of `N`, fitted on R38, common band of 0.012 `N`); the reversal shows
+  in Brier scores without a reference; the reference's own error at the highest level is 4 % to
+  14 % of the smaller candidate error; the sign test certifies the short-plan advantage in every
+  cell.
+
+### Fixed -- R39
+- The effective number of components of the discrete filter -- the predictor of H34 to H37 --
+  was not pinned by any test when the run was registered: two mutants of its definition survived
+  the R37 suite. `tests/test_r39_ess.py` checks it against the weights of all bit paths (M88,
+  M89). The filter code is unchanged; no figure changes.
+- Protocol, *Deviations*: one sentence of the reporting list names figures that campaign S does
+  not record (wording only; no rule affected).
+
 ### Added -- R38: blind follow-up of the hybrid line on twelve drawn settings
 - `paired.py`: `ratio_of_means` / `MeanRatio` (factor between two means of paired positive
   quantities with a delta-method interval on the logarithm, sessions as units); public exports.

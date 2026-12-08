@@ -59,6 +59,7 @@ HYBRID = "tests/test_r37_hybrid.py"
 PAIRED = "tests/test_r37_paired.py"
 RATIO = "tests/test_r38_ratio.py"
 TOOLS = "tests/test_r39_tools.py"
+ESS = "tests/test_r39_ess.py"
 
 # id: (file, old, new, what it breaks, {suite: expected verdict})
 MUTANTS = {
@@ -682,6 +683,22 @@ MUTANTS = {
         "tied values all get the lowest rank of their group instead of the average rank",
         {TOOLS: "relation"},
     ),
+    "M88_hybrid_discrete_ess_after_the_cut": (
+        HYBRID_FILE,
+        "        rec.add(summary, log_inc, pit, cut, len(comps))",
+        "        rec.add((*summary[:4], 1.0 / fsum(w * w for w in comps.values())), log_inc, pit, cut, len(comps))",
+        "the discrete filter reports its effective number of components after the cut: never above N, "
+        "so the figure the R39 rules predict from is a different one (the R37 suite does not see it)",
+        {ESS: "relation", HYBRID: "survives"},
+    ),
+    "M89_hybrid_ess_inverse_largest_weight": (
+        HYBRID_FILE,
+        "    ess = 1.0 / fsum(w * w for w in comps.values())",
+        "    ess = 1.0 / max(comps.values())",
+        "the effective number of components is the inverse of the largest weight instead of 1 / sum(w**2) "
+        "(the R37 suite does not see it)",
+        {ESS: "relation", HYBRID: "survives"},
+    ),
 }
 # Rough wall time of one run of each suite in seconds (Linux, Python 3.13, measured 2026-11-30).
 # Only used to balance shards; a wrong figure costs balance, never coverage. A suite missing here
@@ -703,6 +720,7 @@ SUITE_COST = {
     PAIRED: 3.5,
     RATIO: 0.8,
     TOOLS: 0.3,
+    ESS: 0.3,
 }
 
 

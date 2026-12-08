@@ -287,8 +287,73 @@ same seed and the same rules.
 
 ## Deviations
 
-None yet.
+None in the run: one run at the registration commit, with the registered runner, seed and
+rules; nothing was added, dropped or repeated.
 
-## Outcome
+One in the wording of the report, found by a reading of protocol against runner while the run
+was computing and before any result was seen (`docs/FINDINGS.md` section 13):
 
-Not yet run.
+1. The sentence "Reported without a prediction: every per-cell figure of L and S (MSE, median
+   squared error, Brier score and effective number of components of every filter; ...; run time
+   per session)" lists the figures of campaign L. Campaign S reports, per cell, the MSE and the
+   median squared error of both filters, the factor between the means, the z-test on the mean,
+   the sign test and the mean number of components of the exact filter. It has no Brier score,
+   no effective number of components and no run time: its per-session function is that of R38,
+   as the section *Campaigns* says, and records none of them. The two filters of 4096 particles
+   have no run time either. No rule uses any of these figures, and the runner was not changed.
+
+## Outcome (appended after the run; rules above unchanged)
+
+Run in a clean worktree at the registration commit `1a5b211` itself (`git_head` and `dirty` in
+the results file; 35 minutes on four cores, 139 CPU-minutes). Results in
+`docs/HYBRID_LADDER_RESULTS.json`, committed alone in `b671815`. One run, first attempt; no
+session, no base setting and no level added, dropped or re-drawn.
+
+**Twelve of twelve predictions CONFIRMED.** The stated probabilities expected 9.8 confirmations;
+their Brier score is 0.042 (a constant 0.5 scores 0.25; a forecaster whose probabilities were
+exactly right would expect 0.141). The forecasts were too cautious.
+
+| ID | Stated probability | Verdict | Figures |
+|---|---|---|---|
+| H30 | 0.90 | CONFIRMED | holds in eight of eight base settings; `R64` falls from level to level in all of them, also from level 4 to level 8, which the rule did not ask |
+| H31 | 0.65 | CONFIRMED | negative and rejected at level 8 in six base settings (five required); not rejected: `s03/x8` (`R64` = 1.06, p = 0.16) and `s11/x8` (0.99, p = 0.79) |
+| H32 | 0.90 | CONFIRMED | 16 of 16 cells (15 required); `discrete-64` closer in at least 286 of 300 sessions in every one of them |
+| H33 | 0.80 | CONFIRMED | positive and rejected in 39 of 40 cells (34 required), negative and rejected in none; not rejected: `s01/x8` (ratio 1.04, p = 0.41) |
+| H34 | 0.70 | CONFIRMED | rank correlation -0.983 (limit -0.95) |
+| H35 | 0.70 | CONFIRMED | right in 40 of 40 cells (36 required); `discrete-64` is ahead in 27 cells, all with `E_64` at most 35.6, and behind in 13, all with `E_64` at least 41.0 |
+| H36 | 0.85 | CONFIRMED | right in 40 of 40 cells (34 required); `discrete-16` is ahead in 20 cells, all with `E_16` at most 8.67, and behind in 20, all with `E_16` at least 9.11 |
+| H37 | 0.85 | CONFIRMED | zone of N = 64: 18 cells, smallest `R64` 6.07; zone of N = 16: 10 cells, smallest `R16` 18.5 (ratio 2 and eight cells required) |
+| H38 | 0.90 | CONFIRMED | pooled z -22.9 at level 8 (limit -4) and +7.23 at level 0.5 (limit 3) |
+| H39 | 0.75 | CONFIRMED | MSE(optimal-256) / MSE(optimal-4096) between 5.95 and 10.4 in the eight base settings (4 required; the Monte Carlo rate predicts 16 for an exact reference) |
+| H40 | 0.95 | CONFIRMED | 40 of 40 cells; `discrete-16` closer in 83.3 % to 100 % of the sessions |
+| H41 | 0.85 | CONFIRMED | no cell with opposite rejections |
+
+Reported without a prediction, and needed to read the verdicts:
+
+* `R64` per level, smallest to largest over the eight base settings: 42 to 7.2e16 (level 0.5),
+  2.9 to 3.4e6 (level 1), 0.73 to 108 (level 2), 0.47 to 2.4 (level 4), 0.29 to 1.06 (level 8).
+  It is below 1 in 0, 0, 1, 5 and 7 of the eight cells of a level. `R16`: 5.7 to 1.7e10, 1.03
+  to 7.8e3, 0.40 to 16, 0.21 to 0.85, 0.14 to 0.78; below 1 in 0, 0, 4, 8 and 8 cells.
+* With the same number of components the ratio MSE(optimal-64) / MSE(discrete-64) is above 1 in
+  all 40 cells; at level 8 it lies between 1.04 and 4.1.
+* H35 and H36 are right in all 40 cells, but the sign of the mean difference is not settled in
+  every one of them: for N = 64 two cells have |z| below 2 (`s03/x8` +1.4, `s11/x8` -0.3), for
+  N = 16 six cells (`s01/x2`, `s03/x4`, `s09/x1`, `s10/x2`, `s11/x2`, `s11/x4`). Any threshold
+  between 0.557 N and 0.640 N separates the 40 cells for N = 64, any between 0.542 N and
+  0.569 N for N = 16; the registered 0.5625 N lies in both bands, and the common band is
+  narrow.
+* Pooled z of the Brier differences for the pair with 64 and 256 particles (optimal-256 minus
+  discrete-64), levels 0.5 to 8: +4.7, +6.0, +0.8, -2.7, -5.4. For the pair of H38 at the three
+  levels it did not use: +6.1 (level 1), -2.8 (level 2), -13.2 (level 4).
+* The reference at level 8: `discrete-4096` differs from it by 2.7e-5 to 1.4e-4, which is 4 %
+  to 14 % of the smaller of the two candidate errors of that cell; the effective number of
+  components of the reference reaches 898.
+* Short plans: the exact filter holds 128 to 2048 components at the last reading; the factor
+  MSE(optimal-16) / MSE(discrete-16) lies between 13 and 2.6e7, and the z-test on the mean
+  rejects in all 40 cells as well (Holm).
+* Run time per session, one machine, one run: `optimal-256` takes 1.21 to 1.47 times as long
+  as `discrete-64`, `optimal-64` 1.08 to 1.30 times as long as `discrete-16`.
+
+What the confirmations are worth, what a reading of the figures after the run added (labelled
+as such), the reading of protocol against runner and the self-critique: `docs/FINDINGS.md`,
+section 13, findings N-69 to N-74.

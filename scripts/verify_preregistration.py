@@ -1,14 +1,15 @@
 """Check the evidence chain of a pre-registered run from git history alone (R30, AIL-03 / AIL4-04).
 
 Usage:
-    python scripts/verify_preregistration.py [--repo DIR] [--chain r29|r33|r34|r37|r38|all] [--head REV]
+    python scripts/verify_preregistration.py [--repo DIR] [--chain r29|r33|r34|r37|r38|r39|all] [--head REV]
     python scripts/verify_preregistration.py [--repo DIR] [--prereg COMMIT] [--head REV]   (R29 files)
 
-Chains (R34b, R37, R38): ``r29`` (default; protocol ``docs/ESTIMATOR_PROTOCOL.md`` registered in
-``1097c2d``), ``r33`` (``docs/PL_FALSIFICATION_PROTOCOL.md``, runner registered in ``01048a6``),
+Chains (R34b, R37, R38, R39): ``r29`` (default; protocol ``docs/ESTIMATOR_PROTOCOL.md`` registered
+in ``1097c2d``), ``r33`` (``docs/PL_FALSIFICATION_PROTOCOL.md``, runner registered in ``01048a6``),
 ``r34`` (``docs/GAUSSIAN_PROTOCOL.md``, registered in ``f1eb353``), ``r37``
-(``docs/HYBRID_PROTOCOL.md``, registered in ``4d37fd3``) and ``r38``
-(``docs/HYBRID_BLIND_PROTOCOL.md``, registered in ``2c4d883``); ``all`` checks every chain. C5 is
+(``docs/HYBRID_PROTOCOL.md``, registered in ``4d37fd3``), ``r38``
+(``docs/HYBRID_BLIND_PROTOCOL.md``, registered in ``2c4d883``) and ``r39``
+(``docs/HYBRID_LADDER_PROTOCOL.md``, registered in ``1a5b211``); ``all`` checks every chain. C5 is
 chain-specific; for ``r33`` it is not implemented and listed under ``not_checked`` instead of
 being counted as a pass. Prints a JSON report and exits 0 only if every check passes.
 
@@ -376,7 +377,7 @@ def r39_results_setting(results: dict) -> dict:
             "L_subset": sorted({c["subset"]["sessions"] for c in l_cells if "subset" in c}),
             "S": sorted({c["sessions"] for c in s_cells}),
         },
-        "subset_levels": sorted({c["level"] for c in l_cells if "subset" in c}),
+        "subset_cells": sorted([c["base"], c["level"]] for c in l_cells if "subset" in c),
         "plan_lengths": [
             sorted({len(b["short_plan"]) for b in bases}),
             sorted({len(b["long_cycle"]) for b in bases}),
@@ -397,7 +398,7 @@ def _c5_r39(proto_pre: str | None, results_text: str | None) -> dict:
         and got["ran_noise"] == list(enumerate(want["levels"]))
         and got["ran_sessions"]
         == {"L": [want["sessions_l"]], "L_subset": [want["sessions_l_subset"]], "S": [want["sessions_s"]]}
-        and got["subset_levels"] == [len(want["levels"]) - 1]
+        and got["subset_cells"] == [cell for cell in got["grid"] if cell[1] == len(want["levels"]) - 1]
         and got["plan_lengths"][0] == [want["readings_short"]]
         and len(got["plan_lengths"][1]) == 1
         and want["readings_long"] % got["plan_lengths"][1][0] == 0
@@ -460,6 +461,12 @@ CHAINS = {
         "protocol": "docs/HYBRID_BLIND_PROTOCOL.md",
         "results": "docs/HYBRID_BLIND_RESULTS.json",
         "setting": _c5_r38,
+    },
+    "r39": {
+        "prereg": "1a5b211",
+        "protocol": "docs/HYBRID_LADDER_PROTOCOL.md",
+        "results": "docs/HYBRID_LADDER_RESULTS.json",
+        "setting": _c5_r39,
     },
 }
 
