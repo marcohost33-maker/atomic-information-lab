@@ -775,7 +775,7 @@ interval, sessions as units; Oehlert 1992, doi:10.1080/00031305.1992.10475842).
   the only check that sees a consistent transcription error such as swapped
   rates.
 * **Reproducible mutation probe** (`scripts/mutation_probe.py`, four sharded CI jobs balanced by measured suite cost, `--shard K/N`):
-  84 mutants (model, planner, retention, identifiability, estimator, profile likelihood, the
+  87 mutants (model, planner, retention, identifiability, estimator, profile likelihood, the
   Gaussian line, the hybrid line and the session-paired statistics; the count is pinned by a
   test) are applied to a copy of `src/`; each
   suite's verdict (`relation`, `guard`, `survives`) is compared with the
