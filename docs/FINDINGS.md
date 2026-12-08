@@ -274,7 +274,7 @@ policy does better) rests on the proof; tests check its value against an indepen
 computation of the same characterisation and its achievability by simulation. With a limit,
 the CLI key `optimal` holds a `GaussianRetentionResult`, not a `GaussianPlan` (no `sequence`).
 
-## 11. R37 hybrid line: particle filters for long sequences, session-paired (2026-12-07, same-family; cross-family review pending)
+## 11. R37 hybrid line: particle filters for long sequences, session-paired (2026-12-07, same-family; automated cross-family code review: no findings)
 
 Roadmap R14/P1. Module `hybrid.py`, statistics `paired.py`, oracle `tests/_hybrid_oracle.py`,
 simulation `tests/_hybrid_sim.py`, their tests, protocol `docs/HYBRID_PROTOCOL.md` and runner
@@ -338,6 +338,12 @@ newline translation (the real chain was unaffected: its blobs are LF on every pl
 parser now ignores the line ending, the fabricated histories are written byte for byte, and a
 test commits a CRLF protocol on every platform.
 
+**Cross-family review (2026-12-07).** The Codex review bot reviewed pull request #11 at `d38da23`:
+code review completed, no findings; no security review was run. This is an automated review of
+the diff by a second model family. Nobody outside this model family has examined the statistical
+design or the conclusions, so the weight of this section stays that of a same-family result. The
+pull request was merged with a merge commit (`7d9ff2a`); the chain `r37` passes on `main`.
+
 Mutants M57–M81, each with the expected verdict `relation`. Seventeen in `hybrid.py`: reference
 reading sees the bit, offset variance not reduced, drift coefficient not squared, bit rates
 swapped, predictive value not standardised, merge forgets the written bit, exact limit not
@@ -354,7 +360,91 @@ plans, parameter sets or more than two bit states; a power curve of the predicti
 bit-identical results across operating systems (the suite uses tolerances); sequences beyond
 2000 readings; any instrument.
 
-## 12. Not checked
+## 12. R38 blind follow-up of the hybrid line: twelve drawn settings, thirteen predictions (2026-12-07, same-family)
+
+Protocol `docs/HYBRID_BLIND_PROTOCOL.md`, runner `scripts/hybrid_blind.py`, `ratio_of_means` in
+`paired.py` and their tests were committed together in `2c4d883` before any filter had run on a
+drawn setting. The registered run happened at that commit itself in a clean worktree (52 minutes
+on four cores, 206 CPU-minutes); the results file was committed alone in `ae4312c`
+(`verify_preregistration.py --chain r38`: C1–C5 pass, nothing else differs between the two
+commits). External time anchor (GitHub activity log of the branch, not commit dates): the
+registration was pushed at 2026-12-07T09:23:08Z, the run started at 09:23:26Z and ended at
+10:15:47Z, the results commit was pushed at 12:57:16Z. As in R37, no log can show that no number
+of the registered seed was seen before the rules were written; the protocol lists what was done
+instead (replay of 29 R37 figures, rules on fabricated figures, pipeline on pilot settings, a
+dry run that printed only whether each number exists).
+
+**What this registration is worth.** Unlike R37, the predictions for D, E and F were blind: the
+settings had never been filtered, the thresholds were chosen without data from them, and each
+prediction carried a stated probability. Nine of thirteen were confirmed; the probabilities
+expected 8.6; their Brier score is 0.217 (constant 0.5: 0.25; exactly right probabilities would
+expect 0.200). Thirteen forecasts cannot show calibration, but the two largest errors are
+informative: H17 (0.85, refuted) and H18 (0.45, confirmed) concern the same comparison, and the
+forecast ranked them the wrong way round because H17 was written as a significance test on a
+quantity whose mean has no stable standard error (N-63). G1 and G2 use the R37 setting and are
+not blind.
+
+| ID | Finding | Verdict | Evidence |
+|---|---|---|---|
+| N-62 | A blind registration on drawn settings is feasible in this repository and yields refutations where a non-blind one yielded none. Twelve settings (bit rates within a factor 3 of the R37 values, offset prior variance within 4, drift variance within 10, a common noise factor between 1/4 and 4, prior 0.2 to 0.8, drift coefficient 1 or 0.9 to 1, plans drawn action by action; eight with and four without reference readings) from a seed fixed with the rules; their digest is in the frozen protocol and recomputed by the verifier. Thirteen predictions with stated probabilities: nine confirmed, four refuted (H17, H21, H22, H25); R37, where every rule had been seen in a dry run, had sixteen of sixteen. | 9 CONFIRMED, 4 REFUTED | `docs/HYBRID_BLIND_RESULTS.json`; chain `r38`; the test re-derives every verdict from the campaign figures with rules written again, and compares the stored settings with the protocol's table |
+| N-63 | At equal `N` on ten readings the discrete filter is more accurate than the optimal proposal in every drawn setting, by a factor between 31 and 1.1e9 at `N` = 16 (H18: at least 10 in twelve of twelve; bootstrap minus optimal positive in all twelve, largest p = 6e-7). The registered significance rule nevertheless failed (H17: positive and Holm-rejected in nine settings, ten required; not rejected in settings 6, 9, 11 with p = 0.19, 0.042, 0.017). Post hoc, from the registered sessions: in exactly these settings -- the three with the least noise -- the squared error of `optimal-16` has a median of 3e-17, 2.5e-11 and 9e-10 while a single session of 2000 carries 76 %, 38 % and 41 % of the sum (setting 5: 24 %, and the largest 1 % of the sessions carry 99 %). The sampled filter is almost always right there and occasionally completely wrong; a paired z-test on means cannot certify a difference that the factor of H18 makes obvious. The limits section of the protocol named the heavy tails for H19, H28 and H29 and missed H17. | H17 REFUTED, H18 CONFIRMED; the tail figures are post hoc | campaign D; `docs/HYBRID_BLIND_POSTHOC.json`, `tails` (the recomputed means equal the stored ones) |
+| N-64 | At comparable cost on 200 readings the advantage of the discrete filter is not a constant of the model, and it can be reversed. MSE against the reference, `optimal-256` over `discrete-64` (`optimal-256` takes 1.2 to 1.5 times as long): 2.8e6, 2.2e5, 8.0e3, 1.1e3, 938, 390, 17.8, 7.7, 7.2, 1.13, 1.06 and **0.68**. In setting 8 (no reference readings, `k01 + k10` = 0.20, drift variance 0.096, drift coefficient 0.93) `discrete-64` has 1.13e-3 against 7.7e-4 (`optimal-256`) and 8.9e-4 (`bootstrap-256`): both differences negative and Holm-rejected (p = 6e-27, 4e-13), which refutes H21; in setting 10 the optimal pair is not significant (p = 0.14). The reference is accurate enough to carry this: `discrete-4096` and `optimal-4096` differ from it by 1.3e-5 and 5.5e-5 in setting 8. Without a reference the pooled z of the Brier differences is 2.87 (optimal; 3 required, H22 refuted) and 6.48 (bootstrap); the Brier differences in setting 8 are negative as well (−3.0e-4, −2.3e-4; each within 1.3 standard errors of zero). At equal `N` the discrete filter is ahead in setting 8 too (short plan, `N` = 64: 4.1e-6 against 3.5e-3), and with 4096 particles it is closer to the reference than the optimal proposal in all twelve settings (the reference being a discrete filter, that last comparison is same-family). Post hoc, twelve points: the ratio orders the settings almost by their noise factor (rank correlation −0.86) and by the short-plan error of `discrete-16` against the exact filter (−0.91); hypotheses for a registered follow-up. R37's "eighty to ninety-five times smaller" (N-55) is a statement about its parameter set. | H21, H22 REFUTED | campaign E; `ranks` in the post hoc file |
+| N-65 | The statistical tools of R37 hold across the region. Likelihood estimate: mean ratio to the exact likelihood within 2.07 standard errors of 1 in all 72 cells (Bonferroni limit 3.81; H19). Pairing identity for the current and the written bit: within 2.98 standard errors of zero in all 144 cases (limit 3.98; H20). Predictive check at level 0.05 under the model with `discrete-64`: 3.0 % to 7.25 % rejections per setting (12 to 29 of 400; limit 8.27 %), 5.0 % on average over the twelve settings (H26); 3.0 % to 7.5 % over all filters and the reference. In setting 7 the short plan has 64 mixture components, so `discrete-64` is the exact filter there (ratio identically 1). | H19, H20, H26 CONFIRMED | campaigns D and E |
+| N-66 | For the current bit the reference of the long campaigns is confirmed by a second filter family, and the log-likelihood of the discrete filter stays usable. `optimal-4096` is 13.1 to 24.8 times closer to `discrete-1024` than `optimal-256` in all twelve settings, on 40 sessions each (H23 required 6 in the eight settings with reference readings; the Monte Carlo rate predicts 16). Log-likelihood after 200 readings minus that of the reference: `discrete-64` mean within 0.058 and standard deviation at most 0.354 in the eight settings (H24; 0.078 and 0.443 in all twelve), `optimal-256` within 0.084 and 0.377, `discrete-16` down to −0.66 ± 1.36, `bootstrap-256` between −0.12 and −0.91 with a standard deviation of 0.54 to 2.02 (particle Markov chain Monte Carlo is reported to work best with a variance of the log-likelihood estimate near 1 and to deteriorate quickly beyond it; Pitt et al. 2012, doi:10.1016/j.jeconom.2012.06.004). In the three noisy settings 0, 8 and 10 the log-likelihood of `optimal-256` is at least as stable as that of `discrete-64`, in line with N-64. | H23, H24 CONFIRMED | campaign E |
+| N-67 | The written bit needs a fixed lag with the discrete filter as well; the lag rule is not validated; and a particle filter is no reference for the written bit. (1) On 2000 readings the ancestry estimate has a higher Brier score than the estimate frozen at the lag in all eight settings: pooled z 16.9 (`N` = 16, eight of eight Holm-rejected) and 11.2 (`N` = 64, five of eight), no reversal; collapsed to exactly 0 or 1 in 48 % to 91 % and 0.4 % to 70 % of the sessions (H27; no reference involved; this is the test R37's H10 was too coarse for). (2) H25 measured the mean absolute change of the reference's `P(x0 = 1)` between the lag and reading 200: 0.0193 in setting 0 against a limit of 0.01 (refuted; the other seven 5e-6 to 0.0099; without reference readings 0.022 and 0.062 in settings 8 and 10). (3) Post hoc, own sessions: that measure depends on the reference's particle number -- 256 / 1024 / 4096 particles give 0.038 / 0.020 / 0.0092 ± 0.0013 in setting 0, 0.053 / 0.020 / 0.0086 in setting 8, 0.013 / 0.011 / 0.0088 in setting 2 and 0.081 / 0.067 / 0.060 in setting 10; the final estimates of `discrete-1024` and `discrete-4096` differ by 0.018, 0.018, 0.004 and 0.019 on average, and not one of them is exactly 0 or 1. So about half of the registered 0.0193 is path degeneracy of the reference itself, invisible to the "collapsed" count (the mechanism: Olsson et al. 2008, doi:10.3150/07-BEJ6150). (4) The posterior does move after the lag: on the longest plan the exact filter can carry, the exact `P(x0 = 1)` changes by 0.0075 ± 0.0009 (setting 0, six readings after the lag), 0.0086 ± 0.0010 (setting 2), 0.0075 ± 0.0008 (setting 8) and by less than 0.002 in settings 3, 6, 7, 11; `discrete-1024` reproduces these within 3e-6. Reading: H25 is refuted as registered; whether the rule (mixing time of the bit alone) is long enough in setting 0 is open, the best figure being at the limit; in setting 10, where the offset is a random walk that is never read, the posterior keeps moving by about 0.06 (4096 particles) and no short lag is adequate. The reference-based figures for the written bit in the results file (`mse_initial_last`, `mse_initial_lag`) share the defect and are not interpreted. | H27 CONFIRMED, H25 REFUTED; (3) and (4) post hoc | campaigns E and F; `reference_particles` and `exact_lag` in the post hoc file |
+| N-68 | Not blind, R37 setting. Over 2000 readings the error of `discrete-64` against `discrete-1024` does not grow: late (readings 1001 to 2000) over early (201 to 1000) 0.90, interval 0.63 to 1.27 (H28); the error per block of 200 readings is flat from the first block on (1.6e-6 to 3.0e-6), so the growth R37 saw between the first and the last quarter of 200 readings (N-58) is a start-up effect. The optimal proposal converges at the Monte Carlo rate: MSE factor per fourfold `N` 4.45 (3.71 to 5.33) from 256 to 1024 particles (H29) and 4.19 (3.13 to 5.61) from 64 to 256; bootstrap 9.09 (7.16 to 11.56) and 4.11 (3.54 to 4.76); 8000 sessions. R37's 3.2 for the step from 64 to 256 (N-55, 2000 sessions, no interval) lies inside that interval; its 3.1 for 16 to 64 was not measured again. | H28, H29 CONFIRMED | campaigns G1 and G2; `ratio_of_means` |
+
+**Post hoc description** (`scripts/hybrid_blind_posthoc.py`, `docs/HYBRID_BLIND_POSTHOC.json`;
+written after the registered results were seen; clean tree at `f9e6c47`; own seed 900039 for
+every new session, the registered seed only to recompute registered sessions of campaign D;
+eight and a half minutes on four cores). Its four parts are quoted in N-63, N-64 and N-67. None
+of its figures is a test: the settings looked at were chosen because of what the registered run
+showed, and the rank correlations use twelve points and ten descriptors.
+
+**Reproduction.** The test suite recomputes, on every platform of the CI matrix, the three
+`N` = 16 cells of campaign D for settings 0 and 8 from all 2000 registered sessions and the
+`discrete-64` figure of the first forty sessions of campaign E for setting 3 (relative tolerance
+1e-6). Campaigns E (rest), F, G1 and G2 are not recomputed in the suite (three CPU-hours). There
+is no second full run: the run was at the registration commit itself, and the runner reproduces
+29 stored R37 figures bit for bit.
+
+**Independent reading of the runner (before the results were seen).** While the registered run
+was computing, a separate review pass compared the protocol with the runner sentence by
+sentence (read-only, without the registered seed): thresholds, strictness, sets of settings,
+Holm families, Bonferroni counts, random streams, the "first forty sessions", block boundaries.
+No discrepancy; four places where the wording leaves a choice and the runner takes one (H18
+uses the current bit; H25 the net change between two readings; an exactly reproduced cell
+counts as passing H19; the printed limits are rounded, the code uses the unrounded ones). The
+review was done by the same model family.
+
+**Self-critique (same day, before the pull request).** (1) H17 was a badly built rule (N-63);
+its refutation says more about the rule than about the filters, and saying so after the fact is
+itself post hoc. As registered it is refuted. (2) H25 used a particle filter as the reference
+for the written bit, although N-59 had shown that ancestry estimates degrade; the dependence on
+the particle number was found only after the run. The registered verdict stands; its usual
+reading ("the lag is too short") is not supported. (3) Twelve settings are a sample. The
+reversal of N-64 occurs in one of four settings without reference readings; where the boundary
+lies is not known, and the correlation with the noise factor was found by looking. (4) "At
+comparable cost" compares `discrete-64` with sampled filters that take 1.1 to 1.5 times as long
+on one machine in one run; no equal-time comparison was made. (5) H23 validates the reference
+for the current bit on 40 sessions per setting. (6) H28 and H29 were not blind, and H28's
+interval (0.63 to 1.27) would also have confirmed a decrease. (7) Thresholds such as 10, 6, 0.1
+and 0.5 were choices; H22 failed by 0.13 in a pooled z and H25's best post hoc figure sits at
+its limit, so a different but equally defensible threshold would have changed two verdicts. (8)
+DOIs of the newly cited papers were confirmed in publisher and index records found by web
+search; doi.org and the CrossRef API were not reachable from the session. For Brier (1950, Mon.
+Wea. Rev. 78, 1–3) no DOI could be confirmed, so none is given.
+
+Mutants M82–M84 (`paired.py`, `ratio_of_means`: variance terms added instead of the paired
+difference, spread of single sessions instead of the standard error, lower end on the linear
+scale), each with the expected verdict `relation`; 84 in total.
+
+Not checked in R38: any setting outside the twelve; the boundary of the reversal in N-64; a lag
+rule that accounts for noise and offset uncertainty; an exact or cross-family reference for the
+written bit on long sequences; equal run time instead of comparable run time; planning and
+parameter estimation in the hybrid model; any instrument.
+
+## 13. Not checked
 
 R6 figures, rounds R1–R7, the literature list of the earlier report, any
 statement about other projects, Python < 3.12.

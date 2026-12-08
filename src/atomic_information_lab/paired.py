@@ -28,6 +28,15 @@ Several comparisons at once are corrected with ``holm`` (Holm 1979, Scand. J. St
 65-70): it controls the family-wise error rate without assumptions on the dependence between
 the tests.
 
+A *factor* between two mean squared errors (how much smaller is the error with four times the
+particles, how much larger is it late in a sequence than early) is a ratio of two means over the
+same sessions. ``ratio_of_means`` gives it with an interval on the logarithmic scale by the delta
+method (Oehlert 1992, doi:10.1080/00031305.1992.10475842): with ``u_i = a_i / mean(a) -
+b_i / mean(b)``, the variance of ``log(mean(a) / mean(b))`` is approximately ``var(u) / n``. The
+covariance between numerator and denominator is inside ``u_i``, so the pairing is used, not
+assumed away. The interval is asymptotic; squared errors of a particle filter have heavy right
+tails, for which it is too narrow when few sessions carry most of a mean.
+
 Predictive check (falsification from the readings alone)
 --------------------------------------------------------
 ``predictive_check`` uses only what an instrument would deliver, the readings: if the model
@@ -53,7 +62,7 @@ from __future__ import annotations
 import hashlib
 from collections.abc import Sequence
 from dataclasses import dataclass
-from math import erfc, expm1, fsum, inf, log1p, sqrt
+from math import erfc, exp, expm1, fsum, inf, log1p, sqrt
 from statistics import NormalDist
 
 from .model import _finite
@@ -61,12 +70,14 @@ from .model import _finite
 __all__ = [
     "MIN_SESSIONS",
     "MeanInterval",
+    "MeanRatio",
     "PairedDifference",
     "PredictiveCheck",
     "brier",
     "mean_interval",
     "paired_difference",
     "paired_brier",
+    "ratio_of_means",
     "holm",
     "predictive_check",
     "stream_seed",
@@ -103,6 +114,20 @@ class PairedDifference:
     high: float
     z: float
     p_value: float
+    confidence: float
+
+
+@dataclass(frozen=True)
+class MeanRatio:
+    """Ratio ``mean(a) / mean(b)`` over the same sessions with a delta-method interval."""
+
+    n: int
+    mean_a: float
+    mean_b: float
+    ratio: float
+    log_std_error: float
+    low: float
+    high: float
     confidence: float
 
 
@@ -196,6 +221,31 @@ def paired_brier(
         [brier(x, q) for x, q in zip(xs, qb, strict=True)],
         confidence,
     )
+
+
+def ratio_of_means(a: Sequence[float], b: Sequence[float], confidence: float = 0.95) -> MeanRatio:
+    """``mean(a) / mean(b)`` with an interval, for values of the same sessions in both samples.
+
+    Both means must be positive (the values themselves may be zero or negative). The interval is
+    ``ratio * exp(-/+ z * log_std_error)`` with the delta-method standard error of the logarithm;
+    see the module docstring for what it assumes.
+    """
+    xa, xb = _values(a, "a"), _values(b, "b")
+    if len(xa) != len(xb):
+        raise ValueError("paired samples must have the same length")
+    _probability(confidence, "confidence")
+    n = len(xa)
+    if n < MIN_SESSIONS:
+        raise ValueError(f"need at least {MIN_SESSIONS} independent sessions, got {n}")
+    mean_a, mean_b = fsum(xa) / n, fsum(xb) / n
+    if not mean_a > 0.0 or not mean_b > 0.0:
+        raise ValueError("both means must be positive")
+    us = [u / mean_a - v / mean_b for u, v in zip(xa, xb, strict=True)]
+    centre = fsum(us) / n
+    log_se = sqrt(fsum((u - centre) ** 2 for u in us) / (n - 1) / n)
+    ratio = mean_a / mean_b
+    spread = exp(_STD.inv_cdf(0.5 + confidence / 2.0) * log_se)
+    return MeanRatio(n, mean_a, mean_b, ratio, log_se, ratio / spread, ratio * spread, confidence)
 
 
 def holm(p_values: Sequence[float], alpha: float = 0.05) -> tuple[bool, ...]:
