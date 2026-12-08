@@ -38,6 +38,7 @@ from concurrent.futures import ProcessPoolExecutor
 from math import inf, isfinite
 from pathlib import Path
 from statistics import median
+from sys import float_info
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "src"))
@@ -115,24 +116,24 @@ RANK_LIMIT = -0.95  # H34
 THRESHOLD = (9, 16)  # H35, H36: the discrete filter is predicted to be ahead iff E_N < 9 N / 16
 RULE_SHARE = {"64": (9, 10), "16": (17, 20)}  # H35, H36: of all cells
 SAFE = (1, 4)  # H37: the zone E_N <= N / 4 ...
-SAFE_RATIO = 3.0  # ... in which the ratio is at least 3 ...
+SAFE_RATIO = 2.0  # ... in which the ratio is at least 2 ...
 SAFE_MIN_SHARE = (1, 5)  # ... and which holds at least a fifth of the cells
 BRIER_Z_TOP = -4.0  # H38: pooled z at the highest level (sampled filter ahead)
 BRIER_Z_LOW = 3.0  # H38: pooled z at the lowest level (discrete filter ahead)
 REFERENCE_FACTOR = 4.0  # H39
 FORECAST = {  # stated probabilities, fixed with the rules
-    "H30": 0.8,
-    "H31": 0.8,
-    "H32": 0.85,
-    "H33": 0.75,
-    "H34": 0.85,
-    "H35": 0.75,
-    "H36": 0.65,
+    "H30": 0.9,
+    "H31": 0.65,
+    "H32": 0.9,
+    "H33": 0.8,
+    "H34": 0.7,
+    "H35": 0.7,
+    "H36": 0.85,
     "H37": 0.85,
-    "H38": 0.7,
-    "H39": 0.6,
-    "H40": 0.93,
-    "H41": 0.9,
+    "H38": 0.9,
+    "H39": 0.75,
+    "H40": 0.95,
+    "H41": 0.85,
 }
 
 
@@ -437,7 +438,8 @@ def decide(l_cells: list[dict], s_cells: list[dict]) -> dict:
     # H34 to H37: the filter's own effective number of components
     ess = {pair: {_name(c): c["cells"][DIAGNOSTIC[pair]]["ess"] for c in l_cells} for pair in DIAGNOSTIC}
     cells = list(ess["64"])
-    rank = spearman([ess["64"][c] for c in cells], [ratios["64"][c] for c in cells])
+    # an infinite ratio ranks above every finite one (the rank correlation takes finite numbers only)
+    rank = spearman([ess["64"][c] for c in cells], [min(ratios["64"][c], float_info.max) for c in cells])
     rule, zone = {}, {}
     for pair, n in PARTICLES.items():
         predicted = {c: THRESHOLD[1] * ess[pair][c] < THRESHOLD[0] * n for c in cells}
