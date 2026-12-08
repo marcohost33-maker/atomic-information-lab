@@ -37,6 +37,19 @@ covariance between numerator and denominator is inside ``u_i``, so the pairing i
 assumed away. The interval is asymptotic; squared errors of a particle filter have heavy right
 tails, for which it is too narrow when few sessions carry most of a mean.
 
+A test on a mean has little power when few sessions carry most of that mean: in R38 a single
+session of 2000 carried up to 76 % of a mean squared error, and a difference by nine orders of
+magnitude was not significant (H17, ``docs/FINDINGS.md`` N-63). ``sign_test`` asks a question
+that needs no moments: in how many sessions is ``a_i`` larger than ``b_i``? If neither is more
+often the larger one, the number of positive differences among the ``m`` non-tied sessions is
+binomial ``(m, 1/2)``, so the p-value is exact for every ``m`` (Dixon & Mood 1946,
+doi:10.1080/01621459.1946.10501898); tied sessions carry no sign and are dropped. It is a
+statement about the *median* of the differences, not about their mean -- a forecast can be closer
+in most sessions and worse on average -- so it is reported next to the mean, not instead of it.
+``spearman`` is the rank correlation (Spearman 1904, doi:10.2307/1412159), used to describe how
+two figures order a set of cells; cells of a designed grid are not a random sample, so no
+p-value comes with it.
+
 Predictive check (falsification from the readings alone)
 --------------------------------------------------------
 ``predictive_check`` uses only what an instrument would deliver, the readings: if the model
@@ -62,7 +75,7 @@ from __future__ import annotations
 import hashlib
 from collections.abc import Sequence
 from dataclasses import dataclass
-from math import erfc, exp, expm1, fsum, inf, log1p, sqrt
+from math import comb, erfc, exp, expm1, fsum, inf, log1p, sqrt
 from statistics import NormalDist
 
 from .model import _finite
@@ -73,11 +86,14 @@ __all__ = [
     "MeanRatio",
     "PairedDifference",
     "PredictiveCheck",
+    "SignTest",
     "brier",
     "mean_interval",
     "paired_difference",
     "paired_brier",
     "ratio_of_means",
+    "sign_test",
+    "spearman",
     "holm",
     "predictive_check",
     "stream_seed",
@@ -129,6 +145,21 @@ class MeanRatio:
     low: float
     high: float
     confidence: float
+
+
+@dataclass(frozen=True)
+class SignTest:
+    """Signs of the per-session differences ``a - b`` with the exact two-sided p-value.
+
+    ``share`` is ``positive / (positive + negative)`` (0.5 when every session ties).
+    """
+
+    n: int
+    positive: int
+    negative: int
+    ties: int
+    share: float
+    p_value: float
 
 
 @dataclass(frozen=True)
@@ -246,6 +277,62 @@ def ratio_of_means(a: Sequence[float], b: Sequence[float], confidence: float = 0
     ratio = mean_a / mean_b
     spread = exp(_STD.inv_cdf(0.5 + confidence / 2.0) * log_se)
     return MeanRatio(n, mean_a, mean_b, ratio, log_se, ratio / spread, ratio * spread, confidence)
+
+
+def sign_test(a: Sequence[float], b: Sequence[float]) -> SignTest:
+    """Exact sign test for ``a_i > b_i`` as often as ``a_i < b_i`` over sessions ``i``.
+
+    Two-sided: twice the probability that a binomial ``(m, 1/2)`` count is at most the smaller of
+    the two counts, capped at 1, with ``m`` the number of sessions that do not tie. Every session
+    tied gives ``p_value = 1``. A p-value below the smallest positive float is returned as 0.
+    """
+    xa, xb = _values(a, "a"), _values(b, "b")
+    if len(xa) != len(xb):
+        raise ValueError("paired samples must have the same length")
+    n = len(xa)
+    if n < 1:
+        raise ValueError("need at least one session")
+    positive = sum(u > v for u, v in zip(xa, xb, strict=True))
+    negative = sum(u < v for u, v in zip(xa, xb, strict=True))
+    m = positive + negative
+    if m == 0:
+        return SignTest(n, 0, 0, n, 0.5, 1.0)
+    tail = sum(comb(m, j) for j in range(min(positive, negative) + 1))
+    return SignTest(n, positive, negative, n - m, positive / m, min(1.0, 2 * tail / 2**m))
+
+
+def _average_ranks(values: Sequence[float]) -> list[float]:
+    order = sorted(range(len(values)), key=values.__getitem__)
+    ranks = [0.0] * len(values)
+    i = 0
+    while i < len(order):
+        j = i
+        while j + 1 < len(order) and values[order[j + 1]] == values[order[i]]:
+            j += 1
+        for k in range(i, j + 1):
+            ranks[order[k]] = (i + j) / 2.0 + 1.0
+        i = j + 1
+    return ranks
+
+
+def spearman(a: Sequence[float], b: Sequence[float]) -> float:
+    """Spearman's rank correlation of two samples of the same cells (average ranks for ties).
+
+    Needs at least three pairs and more than one distinct value in each sample.
+    """
+    xa, xb = _values(a, "a"), _values(b, "b")
+    if len(xa) != len(xb):
+        raise ValueError("paired samples must have the same length")
+    n = len(xa)
+    if n < 3:
+        raise ValueError("need at least three pairs")
+    ra, rb = _average_ranks(xa), _average_ranks(xb)
+    centre = (n + 1) / 2.0
+    da, db = [r - centre for r in ra], [r - centre for r in rb]
+    va, vb = fsum(d * d for d in da), fsum(d * d for d in db)
+    if va == 0.0 or vb == 0.0:
+        raise ValueError("rank correlation is undefined for a constant sample")
+    return fsum(u * v for u, v in zip(da, db, strict=True)) / sqrt(va * vb)
 
 
 def holm(p_values: Sequence[float], alpha: float = 0.05) -> tuple[bool, ...]:
