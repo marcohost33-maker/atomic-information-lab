@@ -362,3 +362,42 @@ below are summaries made after the run from the per-cell figures the protocol li
 What the confirmations are worth, what a reading of the figures after the run added (labelled
 as such), the reading of protocol against runner and the self-critique: `docs/FINDINGS.md`,
 section 13, findings N-69 to N-74.
+
+## Cross-family review of the outcome (appended 2026-12-09; rules above unchanged)
+
+An independent review by another model family (007acc2, R39 cross-family answer of 2026-12-09,
+reviewed head `978da03`) found one point that restricts the section *Model, filters, scores*
+above. It does not change a verdict of this run; it changes what the verdicts may be generalised
+to. The registered text is left as it stands (check C3 of `scripts/verify_preregistration.py`);
+the restriction is recorded here.
+
+**NR-01: a shared reference does not preserve the sign of a difference in general.** Let `T` be
+the exact posterior probability, `A` and `B` two candidates and `R` the reference. With
+`D_T = E[(B-T)^2 - (A-T)^2]` and `D_R = E[(B-R)^2 - (A-R)^2]`,
+
+    D_R = D_T - 2 E[(B - A)(R - T)].
+
+The second term vanishes only under conditions, for example when the reference error `R - T` is
+conditionally uncorrelated with the candidate difference `B - A`, or small against it. It is not
+a property of a shared reference as such. Counterexample: `T = 0.5`, `A = 0.6`, `B = 0.7`,
+`R = 0.8` gives `D_T = 0.03` and `D_R = -0.03`; the order of the two candidates flips. The
+sentence above that rules about the side of 1 (H31, H32, H35, H36) "are not affected to first
+order" therefore holds only under such conditions; ratios need not shrink towards 1 in general
+either. By Cauchy-Schwarz,
+
+    |D_R - D_T| <= 2 sqrt(E[(B - A)^2] E[(R - T)^2]),
+
+so a sign measured against the reference is certified against `T` only where `|D_R|` exceeds
+this bound with an independently validated upper limit on `E[(R - T)^2]`. This run has no such
+limit: `T` is not available in campaign L, and the distance of the reference from
+`discrete-4096` (4 % to 14 % of the smaller candidate error at level 8, *Outcome* above) is a
+difference between two approximations, not a bound on the error of either. No numerical bound is
+claimed here.
+
+What stays: the verdicts of H31, H32, H35 and H36 are verdicts against the registered reference,
+as their rules state. H38 compares one pair against the simulated bit value and is not exposed to
+`R - T`, but it covers `optimal-64` against `discrete-16` only. The same review (NR-02, NR-03)
+asks for both pairs against the simulated bit value with a paired proper-score difference, for
+several independent references of both families, and for clusters of base settings rather than
+cells as the unit of uncertainty; these belong to a separately registered next run, not to this
+one.
