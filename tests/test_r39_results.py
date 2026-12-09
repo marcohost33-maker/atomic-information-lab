@@ -1250,8 +1250,11 @@ def test_results_support_the_statements_made_about_them():
     missing = {name: [q for q in phrases if q not in text] for name, (text, phrases) in quoted.items()}
     assert not any(missing.values()), missing
     stale = ("2.9 to 3.4e6", "0.012 `N`", "0.012 N", "eight of the 80")  # corrected after the second reading
+    stale += ("cannot produce ratios", "does not explain ratios")  # withdrawn after the cross-family review (NR-01)
     for name, (text, _phrases) in quoted.items():
         assert not [s for s in stale if s in text], name
+    for name in ("findings", "readme"):  # the restriction is stated where the reference is discussed
+        assert "NR-01" in quoted[name][0], name
     readme = _flat("README.md")
     assert f"chain `r39` with {len(CONTROLS) - 1} fabricated broken histories" in readme
     assert "Mutants M85–M89." in readme and "findings N-69–N-74" in readme

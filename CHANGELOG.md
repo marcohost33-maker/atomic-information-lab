@@ -34,6 +34,17 @@ Changelog; versioning: SemVer.
   reference by 4 % to 14 % of the smaller candidate error at the highest level; the sign test
   certifies the short-plan advantage in every cell.
 
+### Changed -- R39: partial cross-family review (2026-12-09, at `978da03`)
+- Protocol: section "Cross-family review of the outcome" appended below the outcome (rules
+  above unchanged): NR-01, a shared reference does not preserve the sign of a difference in
+  general (`D_R = D_T − 2 E[(B − A)(R − T)]`).
+- `docs/R40_DESIGN_NOTES.md`: design notes for the next run (candidate, not registered).
+- FINDINGS section 13 records the review (NR-01 to NR-03); N-72, the self-critique and the
+  README no longer say that the reference's error cannot produce the ratios below 1 at level 8:
+  the 4 % to 14 % is a distance between two approximations, not a bound, and the per-cell
+  ratios are ratios against the registered reference. The noise-level baseline is labelled as
+  chosen in-sample. No verdict and no stored figure changes.
+
 ### Fixed -- R39
 - The effective number of components of the discrete filter -- the predictor of H34 to H37 --
   was not pinned by any test when the run was registered: two mutants of its definition survived

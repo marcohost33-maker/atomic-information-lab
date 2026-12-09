@@ -793,7 +793,8 @@ every threshold had been fitted in the same region, twelve of twelve is to be re
   the 70 settled cases any threshold between 0.553 `N` and 0.629 `N` does as well; on all 80
   only one between 0.557 `N` and 0.569 `N` -- 0.5 `N` and 0.6 `N` classify 38 and 40 cells for
   `N` = 64 and 38 and 38 for `N` = 16. And the noise level alone classifies 35 and 36 of the 40
-  cells: `E_N` adds five and four, without being told the level.
+  cells (best level threshold chosen on this data): `E_N` adds five and four, without being told
+  the level.
 * **It shows without a reference, and the reference holds** (H38, H39; N-72). In Brier scores
   against the simulated bit the pooled z of `optimal-64` minus `discrete-16` is +7.2 at level
   0.5 and −22.9 at level 8. In size the reversal is small for `N` = 64 -- at level 8
@@ -801,8 +802,12 @@ every threshold had been fitted in the same region, twelve of twelve is to be re
   0.124 -- and larger for `N` = 16 (0.0113 against 0.0026). With 4096 instead of 256 particles
   the optimal proposal is 6 to 10 times closer to the reference (an exact reference would give
   16), and a discrete filter of 4096 components differs from the reference by 4 % to 14 % of
-  the smaller candidate error at level 8: an error of that size blurs ratios near 1 and cannot
-  produce ratios of 0.29 to 0.70.
+  the smaller candidate error at level 8. That is a distance between two approximations, not a
+  bound on the reference's error, and a shared reference can shift a difference either way
+  (cross-family review NR-01, recorded below the outcome of the protocol). The per-cell
+  ratios, including the ratios of 0.29 to 0.70 at level 8, are therefore ratios against this
+  reference; without one, the reversal at level 8 is shown by the pooled Brier comparison
+  (z −22.9 for `N` = 16, −5.4 for `N` = 64), not cell by cell.
 * **A sign test for short plans** (H40, H41; N-73). On ten readings `discrete-16` is closer to
   the exact filter than `optimal-16` in 83 % to 100 % of the sessions, in all 40 cells. The
   test on the mean rejects everywhere too, yet it is weakest where the factor between the mean
@@ -1020,7 +1025,7 @@ From section 13.1 of the R1–R12 report (2026-10-18):
 | R29-03 | Pareto list in `design_search` instead of a single D-optimal winner | **done** (`design_pareto`, Fisher spectrum on every report; findings N-33, N-34; same-family, cross-family review pending) |
 | R29 / P1 | Profile likelihood for practical identifiability (Raue et al. 2009, doi:10.1093/bioinformatics/btp358) | **done** (`likelihood_profile.py`: expected-data profiles, observed-data LR intervals; LR coverage measured pre-registered; findings N-36–N-45; same-family) |
 | R13 / P0 | Gaussian filter + STOP + two-step look-ahead, fixed reference plan as baseline | **done** (`gaussian.py`: exact open-loop optimum with STOP, rational batch oracle; pre-registered grid G1–G6, G4 refuted; findings N-47–N-51 incl. self-review R34b; cross-family review by Codex on PR #8: P2 fixed as N-52/N-53 in R35/R35b, P1 reproduced as a squash artefact, gate kept fail-closed) |
-| R14 / P1 | RBPF/SMC for long sequences; session-paired preregistration | **done, model-internal** (`hybrid.py`: exact mixture filter as short-sequence reference with its own oracle, three Rao-Blackwellised particle filters; `paired.py`: session-paired intervals, Holm, predictive check; campaigns H1–H16 pre-registered, all confirmed, none blind; chain `r37`; findings N-54–N-61; same-family; automated cross-family code review of pull request #11 by Codex at `d38da23`: no findings -- a review of the diff, not of the statistics). **Blind follow-up R38**: twelve settings drawn by rule, H17–H29 pre-registered with stated probabilities, nine confirmed, four refuted (the discrete filter's advantage at comparable cost is not uniform and reverses in one setting); chain `r38`; findings N-62–N-68; same-family. **Noise ladder R39**: eight new settings at five noise levels, H30–H41 pre-registered with stated probabilities and thresholds fitted on the settings of R38, twelve confirmed (noise alone reverses the order at comparable cost in most settings; the filter's own effective number of components tells the side); chain `r39`; findings N-69–N-74; same-family |
+| R14 / P1 | RBPF/SMC for long sequences; session-paired preregistration | **done, model-internal** (`hybrid.py`: exact mixture filter as short-sequence reference with its own oracle, three Rao-Blackwellised particle filters; `paired.py`: session-paired intervals, Holm, predictive check; campaigns H1–H16 pre-registered, all confirmed, none blind; chain `r37`; findings N-54–N-61; same-family; automated cross-family code review of pull request #11 by Codex at `d38da23`: no findings -- a review of the diff, not of the statistics). **Blind follow-up R38**: twelve settings drawn by rule, H17–H29 pre-registered with stated probabilities, nine confirmed, four refuted (the discrete filter's advantage at comparable cost is not uniform and reverses in one setting); chain `r38`; findings N-62–N-68; same-family. **Noise ladder R39**: eight new settings at five noise levels, H30–H41 pre-registered with stated probabilities and thresholds fitted on the settings of R38, twelve confirmed (noise alone reverses the order at comparable cost in most settings; the filter's own effective number of components tells the side); chain `r39`; findings N-69–N-74; same-family; partial cross-family review of protocol and results (2026-12-09): no verdict changed, one restriction on what the verdicts against the reference may be generalised to (NR-01) |
 | R15 / P2 | Laboratory integration (STM/AFM raw data); Hexa-NTK / CodeFactory adapters | open, outside this repository |
 
 ## History
