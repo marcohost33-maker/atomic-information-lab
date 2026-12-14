@@ -739,6 +739,103 @@ and judge that estimate by its Brier score on simulated sessions, not against a 
 New in the package: `ratio_of_means` (factor between two mean squared errors with a delta-method
 interval, sessions as units; Oehlert 1992, doi:10.1080/00031305.1992.10475842).
 
+### The hybrid line on a noise ladder: where the discrete filter's advantage ends (R39, pre-registered)
+
+R38 found that the advantage of the discrete filter at comparable cost is not uniform and is
+reversed in one of twelve settings, and saw after the run that the ratio followed the noise
+factor. R39 turns that observation into a designed experiment: eight new parameter sets, the
+measurement noise varied alone on five fixed levels, and rules that predict the side of the
+reversal from a number the filter computes about itself. **Twelve of twelve predictions were
+confirmed** -- with thresholds that had been fitted on the settings of R38, which is the weaker
+kind of confirmation.
+
+**Design** (`docs/HYBRID_LADDER_PROTOCOL.md`, committed in `1a5b211` before the run; results
+`docs/HYBRID_LADDER_RESULTS.json`; seed 3920261208; chain `r39` checked from git). Eight base
+settings are drawn by the rule of R38, four with and four without reference readings, and each
+is run at the noise factors 0.5, 1, 2, 4 and 8 on the noise variance of every instrument: 40
+cells that differ within a base setting in one parameter only. Campaign L: 200 readings, 300
+sessions per cell, `discrete-16`, `discrete-64`, `optimal-64` and `optimal-256` against
+`discrete-1024`; at the highest level on the first 40 sessions also `optimal-4096` and
+`discrete-4096`. Campaign S: ten readings, 1000 sessions per cell, `discrete-16` and
+`optimal-16` against the exact filter.
+
+**What was seen before, and what the forecasts were worth.** No filter had run on the eight
+base settings at any noise level. The design, the form of every rule and every threshold come
+from runs on the twelve settings of R38 at the same five levels; the committed exploration
+(`docs/HYBRID_LADDER_EXPLORATION.json`) shows the registered rules applied to them: eleven hold
+there, H31 does not (5 of 12 base settings at 96 sessions, 8 required). The stated
+probabilities summed to 9.8 expected confirmations; their Brier score is 0.042 -- a constant
+0.5 scores 0.25, exactly right probabilities would expect 0.141. Twelve forecasts whose
+outcomes depend on each other cannot show that those probabilities were too low; and because
+every threshold had been fitted in the same region, twelve of twelve is to be read with reserve.
+
+* **Noise alone turns the order** (H30–H33; N-70). `R64`, the squared error of `optimal-256`
+  over that of `discrete-64` against the reference, falls at every step of the ladder in every
+  base setting (H30 asked for every step but the last): 42 to 7.2e16 at level 0.5, 2.8 to 3.4e6
+  at level 1, 0.73 to 108 at level 2, 0.47 to 2.4 at level 4 and 0.29 to 1.06 at level 8. It is
+  below 1 in 0, 0, 1, 5 and 7 of the eight base settings, significantly in 0, 0, 1, 5 and 6; at
+  level 8 the two others are undecided (1.06 and 0.99). The smaller pair, `discrete-16` against
+  `optimal-64`, turns earlier: below 1 in 0, 0, 4, 8 and 8 base settings, significantly in 0,
+  0, 2, 5 and 8. With the *same*
+  number of components the discrete filter is never behind: the ratio is above 1 in all 40
+  cells, between 1.04 and 4.1 at level 8. The reversal of R38 is the rule at high noise, and it
+  comes from the fourfold number of particles.
+* **The filter can tell by itself** (H34–H37; N-71). The effective number of components `E_N`
+  -- `1 / sum(w_i^2)` over the successors the discrete filter holds before it cuts them back,
+  averaged over the readings (`trace.ess`) -- orders the 40 cells almost perfectly: rank
+  correlation −0.983 with `R64`. The statement "the discrete filter is ahead of the sampled
+  filter with four times the particles exactly if `E_N` is below 9/16 of `N`" is right in 40 of
+  40 cells for `N` = 64 and in 40 of 40 for `N` = 16. Where `E_N` is at most a quarter of `N`,
+  the discrete filter is ahead by a factor of at least 6 (`N` = 64, 18 cells) and 18 (`N` = 16,
+  10 cells). The limits belong to the result, and all of them were read after the run. The
+  threshold was fitted on the settings of R38 and nothing derives it. In ten of the 80 cases
+  the difference is not significant, so "right" means the sign of a point estimate there. On
+  the 70 settled cases any threshold between 0.553 `N` and 0.629 `N` does as well; on all 80
+  only one between 0.557 `N` and 0.569 `N` -- 0.5 `N` and 0.6 `N` classify 38 and 40 cells for
+  `N` = 64 and 38 and 38 for `N` = 16. And the noise level alone classifies 35 and 36 of the 40
+  cells (best level threshold chosen on this data): `E_N` adds five and four, without being told
+  the level.
+* **It shows without a reference, and the reference holds** (H38, H39; N-72). In Brier scores
+  against the simulated bit the pooled z of `optimal-64` minus `discrete-16` is +7.2 at level
+  0.5 and −22.9 at level 8. In size the reversal is small for `N` = 64 -- at level 8
+  `discrete-64` lies 0.0013 and `optimal-256` 0.0007 above the reference's Brier score of
+  0.124 -- and larger for `N` = 16 (0.0113 against 0.0026). With 4096 instead of 256 particles
+  the optimal proposal is 6 to 10 times closer to the reference (an exact reference would give
+  16), and a discrete filter of 4096 components differs from the reference by 4 % to 14 % of
+  the smaller candidate error at level 8. That is a distance between two approximations, not a
+  bound on the reference's error, and a shared reference can shift a difference either way
+  (cross-family review NR-01, recorded below the outcome of the protocol). The per-cell
+  ratios, including the ratios of 0.29 to 0.70 at level 8, are therefore ratios against this
+  reference; without one, the reversal at level 8 is shown by the pooled Brier comparison
+  (z −22.9 for `N` = 16, −5.4 for `N` = 64), not cell by cell.
+* **A sign test for short plans** (H40, H41; N-73). On ten readings `discrete-16` is closer to
+  the exact filter than `optimal-16` in 83 % to 100 % of the sessions, in all 40 cells. The
+  test on the mean rejects everywhere too, yet it is weakest where the factor between the mean
+  squared errors is largest (1.5e3 to 2.6e7 at the lowest level, where its z falls to 2.8):
+  there a few sessions carry the difference. On long plans the two tests never reject in
+  opposite directions, but near the reversal the majority of the sessions and the mean can
+  disagree (two cells for `N` = 64, five for `N` = 16): the discrete filter is closer in the
+  typical session than on average.
+* **A gap in the tests, found after the run** (N-74). The definition of `E_N`, from which four
+  rules predict, was not pinned by any test when it was registered: computing it after the cut,
+  or as the inverse of the largest weight, went unnoticed by the suite. `tests/test_r39_ess.py`
+  now checks it against an enumeration of all bit paths. No figure changes.
+
+**What follows for use.** `discrete` stays the default at equal `N`. Whether `optimal` with
+four times the particles would do better can be read from the run itself: average `trace.ess`
+over the readings and compare it with `N`. The two limits are the registered ones, a quarter
+and 9/16 of `N`, fitted on the settings of R38; the counts describe this run. At or below a
+quarter of `N` the discrete filter was ahead by a factor of at least 6, significantly in all 28
+cases. Between a quarter and 9/16 of `N` it was ahead in all 19, significantly in 15. At or
+above 9/16 of `N` its mean squared error was the larger one in all 33, significantly in 27; in
+the six others it was still closer in a significant majority of the sessions. `optimal` took
+1.1 to 1.5 times as long. This is a rule of thumb for the declared parameter region, for `N` =
+16 and 64 and for 200 readings; it is not derived, and the effective sample size is no
+efficiency in general (Elvira, Martino & Robert 2022, doi:10.1111/insr.12500).
+New in the package: `sign_test` (exact binomial sign test over sessions; Dixon & Mood 1946,
+doi:10.1080/01621459.1946.10501898) and `spearman` (rank correlation with average ranks;
+Spearman 1904, doi:10.2307/1412159).
+
 ## How it is verified
 
 * **Independent oracle** (`tests/_oracle.py`, no import of the package):
@@ -775,7 +872,7 @@ interval, sessions as units; Oehlert 1992, doi:10.1080/00031305.1992.10475842).
   the only check that sees a consistent transcription error such as swapped
   rates.
 * **Reproducible mutation probe** (`scripts/mutation_probe.py`, four sharded CI jobs balanced by measured suite cost, `--shard K/N`):
-  84 mutants (model, planner, retention, identifiability, estimator, profile likelihood, the
+  89 mutants (model, planner, retention, identifiability, estimator, profile likelihood, the
   Gaussian line, the hybrid line and the session-paired statistics; the count is pinned by a
   test) are applied to a copy of `src/`; each
   suite's verdict (`relation`, `guard`, `survives`) is compared with the
@@ -824,6 +921,19 @@ interval, sessions as units; Oehlert 1992, doi:10.1080/00031305.1992.10475842).
   cells of campaign D recomputed for two settings (2000 sessions each) and forty sessions of
   campaign E for one, provenance from git, and the chain `r38` with nineteen fabricated broken
   histories as negative controls. Mutants M82–M84.
+* **Noise ladder of the hybrid line** (R39, `tests/test_r39_*.py`): `sign_test` against the
+  binomial sum written out and `spearman` against a hand computation; the design sampler
+  against the rule of R38 and the protocol's table; the decision rules on fabricated figures
+  (each rule crossed alone refutes exactly its prediction, figures just inside keep every
+  verdict); four stored R38 figures reproduced bit for bit (`--replay-r38`); the quoted
+  exploration figures against the committed file; the effective number of components of the
+  exact and of the discrete filter against the weights of all bit paths, with a case where the
+  cut matters. The registered results are checked six ways: every verdict re-derived from the
+  cell figures by rules written again, the blocks stored next to the verdicts against those
+  figures, the base settings against the table and the digest of the protocol, two cells of
+  campaign S recomputed from all 1000 sessions and forty sessions of one cell of campaign L,
+  provenance from git, and the chain `r39` with 23 fabricated broken histories as negative
+  controls. Mutants M85–M89.
 * Mutation probes: each guard was removed in turn and the corresponding test
   was required to fail (15/15).
 
@@ -888,8 +998,10 @@ Run the tests: `python -m pip install pytest && python -m pytest`.
   figures are Monte Carlo estimates with intervals over sessions, not exact values, and its
   reference on long sequences is itself a particle filter: checked against a second filter
   family for the current bit (R38, twelve settings), not reliable for the written bit.
-  Statements about a parameter region rest on twelve drawn settings, not on the region. Retention limits (`solve_retention`)
-  cover one limit on the stored bit; no limits on energy or step counts.
+  Statements about a parameter region rest on twelve drawn settings (R38) and eight more at
+  five noise levels (R39), not on the region; the rule of thumb of R39 was fitted on the former.
+  Retention limits (`solve_retention`) cover one limit on the stored bit; no limits on energy
+  or step counts.
 * Rates and back-action large enough to overflow floating point are rejected
   (`ValueError`), never silently clipped.
 * Beliefs and hypothesis weights you pass in must sum to one within `1e-12`;
@@ -913,7 +1025,7 @@ From section 13.1 of the R1–R12 report (2026-10-18):
 | R29-03 | Pareto list in `design_search` instead of a single D-optimal winner | **done** (`design_pareto`, Fisher spectrum on every report; findings N-33, N-34; same-family, cross-family review pending) |
 | R29 / P1 | Profile likelihood for practical identifiability (Raue et al. 2009, doi:10.1093/bioinformatics/btp358) | **done** (`likelihood_profile.py`: expected-data profiles, observed-data LR intervals; LR coverage measured pre-registered; findings N-36–N-45; same-family) |
 | R13 / P0 | Gaussian filter + STOP + two-step look-ahead, fixed reference plan as baseline | **done** (`gaussian.py`: exact open-loop optimum with STOP, rational batch oracle; pre-registered grid G1–G6, G4 refuted; findings N-47–N-51 incl. self-review R34b; cross-family review by Codex on PR #8: P2 fixed as N-52/N-53 in R35/R35b, P1 reproduced as a squash artefact, gate kept fail-closed) |
-| R14 / P1 | RBPF/SMC for long sequences; session-paired preregistration | **done, model-internal** (`hybrid.py`: exact mixture filter as short-sequence reference with its own oracle, three Rao-Blackwellised particle filters; `paired.py`: session-paired intervals, Holm, predictive check; campaigns H1–H16 pre-registered, all confirmed, none blind; chain `r37`; findings N-54–N-61; same-family; automated cross-family code review of pull request #11 by Codex at `d38da23`: no findings -- a review of the diff, not of the statistics). **Blind follow-up R38**: twelve settings drawn by rule, H17–H29 pre-registered with stated probabilities, nine confirmed, four refuted (the discrete filter's advantage at comparable cost is not uniform and reverses in one setting); chain `r38`; findings N-62–N-68; same-family |
+| R14 / P1 | RBPF/SMC for long sequences; session-paired preregistration | **done, model-internal** (`hybrid.py`: exact mixture filter as short-sequence reference with its own oracle, three Rao-Blackwellised particle filters; `paired.py`: session-paired intervals, Holm, predictive check; campaigns H1–H16 pre-registered, all confirmed, none blind; chain `r37`; findings N-54–N-61; same-family; automated cross-family code review of pull request #11 by Codex at `d38da23`: no findings -- a review of the diff, not of the statistics). **Blind follow-up R38**: twelve settings drawn by rule, H17–H29 pre-registered with stated probabilities, nine confirmed, four refuted (the discrete filter's advantage at comparable cost is not uniform and reverses in one setting); chain `r38`; findings N-62–N-68; same-family. **Noise ladder R39**: eight new settings at five noise levels, H30–H41 pre-registered with stated probabilities and thresholds fitted on the settings of R38, twelve confirmed (noise alone reverses the order at comparable cost in most settings; the filter's own effective number of components tells the side); chain `r39`; findings N-69–N-74; same-family; partial cross-family review of protocol and results (2026-12-09): no verdict changed, one restriction on what the verdicts against the reference may be generalised to (NR-01) |
 | R15 / P2 | Laboratory integration (STM/AFM raw data); Hexa-NTK / CodeFactory adapters | open, outside this repository |
 
 ## History
@@ -926,6 +1038,8 @@ statistically supported advantage. R34 and R37 return to that model class with w
 rounds lacked: an exact oracle for the Gaussian case (`gaussian.py`) and, for the hybrid with
 a stored bit, an exact short-sequence reference plus session-paired intervals (`hybrid.py`,
 `paired.py`). R38 tests the hybrid line a second time, blind, on parameter sets drawn by rule.
+R39 varies the measurement noise alone on eight further parameter sets and asks where the
+advantage of the discrete filter ends.
 
 ## License and citation
 

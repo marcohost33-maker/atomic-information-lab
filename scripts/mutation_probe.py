@@ -58,6 +58,8 @@ PAIRED_FILE = "atomic_information_lab/paired.py"
 HYBRID = "tests/test_r37_hybrid.py"
 PAIRED = "tests/test_r37_paired.py"
 RATIO = "tests/test_r38_ratio.py"
+TOOLS = "tests/test_r39_tools.py"
+ESS = "tests/test_r39_ess.py"
 
 # id: (file, old, new, what it breaks, {suite: expected verdict})
 MUTANTS = {
@@ -660,6 +662,43 @@ MUTANTS = {
         "the lower end of the ratio interval is mirrored on the linear instead of the logarithmic scale",
         {RATIO: "relation"},
     ),
+    "M85_paired_sign_test_one_sided": (
+        PAIRED_FILE,
+        "min(1.0, 2 * tail / 2**m))",
+        "min(1.0, tail / 2**m))",
+        "the sign test reports the one-sided tail as its two-sided p-value: half the stated level",
+        {TOOLS: "relation"},
+    ),
+    "M86_paired_sign_test_ties_counted": (
+        PAIRED_FILE,
+        "    m = positive + negative\n",
+        "    m = n\n",
+        "tied sessions stay in the binomial count of the sign test, as if they carried a sign",
+        {TOOLS: "relation"},
+    ),
+    "M87_paired_rank_ties_lowest_rank": (
+        PAIRED_FILE,
+        "            ranks[order[k]] = (i + j) / 2.0 + 1.0",
+        "            ranks[order[k]] = i + 1.0",
+        "tied values all get the lowest rank of their group instead of the average rank",
+        {TOOLS: "relation"},
+    ),
+    "M88_hybrid_discrete_ess_after_the_cut": (
+        HYBRID_FILE,
+        "        rec.add(summary, log_inc, pit, cut, len(comps))",
+        "        rec.add((*summary[:4], 1.0 / fsum(w * w for w in comps.values())), log_inc, pit, cut, len(comps))",
+        "the discrete filter reports its effective number of components after the cut: never above N, "
+        "so the figure the R39 rules predict from is a different one (the R37 suite does not see it)",
+        {ESS: "relation", HYBRID: "survives"},
+    ),
+    "M89_hybrid_ess_inverse_largest_weight": (
+        HYBRID_FILE,
+        "    ess = 1.0 / fsum(w * w for w in comps.values())",
+        "    ess = 1.0 / max(comps.values())",
+        "the effective number of components is the inverse of the largest weight instead of 1 / sum(w**2) "
+        "(the R37 suite does not see it)",
+        {ESS: "relation", HYBRID: "survives"},
+    ),
 }
 # Rough wall time of one run of each suite in seconds (Linux, Python 3.13, measured 2026-11-30).
 # Only used to balance shards; a wrong figure costs balance, never coverage. A suite missing here
@@ -680,6 +719,8 @@ SUITE_COST = {
     HYBRID: 7.0,
     PAIRED: 3.5,
     RATIO: 0.8,
+    TOOLS: 0.3,
+    ESS: 0.3,
 }
 
 

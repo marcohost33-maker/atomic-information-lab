@@ -576,7 +576,7 @@ def _load_verifier():
 @needs_history
 def test_verifier_passes_the_r38_chain():
     vp = _load_verifier()
-    assert list(vp.CHAINS)[-1] == "r38"
+    assert "r38" in vp.CHAINS
     rep = vp.verify_chain(ROOT, "r38")
     assert rep["all_pass"], {k: v["pass"] for k, v in rep["checks"].items()}
     assert rep["registration_commit"] == REGISTRATION and not rep["not_checked"]

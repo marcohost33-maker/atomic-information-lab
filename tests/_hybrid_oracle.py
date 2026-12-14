@@ -109,6 +109,31 @@ def posterior(params, plan, ys):
     }
 
 
+def component_weights(params, plan, ys):
+    """Posterior weights of the mixture components after the last reading, from the bit paths.
+
+    Two paths are the same component when they agree in the written bit, in the current bit and
+    in what they add to every reading: the offset given the path depends on the readings only
+    through ``y - h(path)``, so such paths carry the same conditional offset and differ only in
+    bits that a reference reading left unobserved. The weights are sums of path weights; no
+    recursion and no merging by a computed mean is involved.
+    """
+    n = len(plan)
+    _k, c = _covariances(params, plan)
+    low = _cholesky(c)
+    rows = []
+    for path, prior in _paths(params, plan):
+        shift = _shift(params, plan, path)
+        z = _forward(low, [y - h for y, h in zip(ys, shift, strict=True)])
+        rows.append(((path[0], path[n], tuple(shift)), log(prior) - 0.5 * fsum(v * v for v in z)))
+    top = max(r[1] for r in rows)
+    total = fsum(exp(r[1] - top) for r in rows)
+    out = {}
+    for key, value in rows:
+        out.setdefault(key, []).append(exp(value - top) / total)
+    return {key: fsum(parts) for key, parts in out.items()}
+
+
 def predictive_cdf(params, plan, ys):
     """``P(Y_T <= y_T | y_1 .. y_{T-1})`` under the model (conditioning of the joint Gaussian per path)."""
     n = len(plan)
