@@ -386,6 +386,25 @@ def r39_results_setting(results: dict) -> dict:
     }
 
 
+R40_ROWS = {
+    "base_seed": ("base seed", int),
+    "bases": ("base settings", int),
+    "inside": ("base settings inside the region of R38", int),
+    "anchored": ("base settings with reference readings", int),
+    "levels": ("noise levels", _levels),
+    "sessions_l": ("sessions campaign L, per cell", int),
+    "sessions_s": ("sessions campaign S, per cell", int),
+    "readings_short": ("readings short plan", int),
+    "readings_long": ("readings long plan", int),
+    "design_digest": ("design digest", str),
+}
+
+
+def r40_protocol_setting(text: str) -> dict:
+    """Seed, base settings, strata, noise levels, session counts, plan lengths and digest of the R40 protocol."""
+    return _setting_rows(text, R40_ROWS)
+
+
 def _c5_r39(proto_pre: str | None, results_text: str | None) -> dict:
     want = r39_protocol_setting(proto_pre or "")
     got = r39_results_setting(json.loads(results_text or "{}"))
