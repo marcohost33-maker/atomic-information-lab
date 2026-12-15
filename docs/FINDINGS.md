@@ -608,6 +608,13 @@ What follows for the next run is collected, unregistered, in `docs/R40_DESIGN_NO
 verdict of R39 changes. The automated review of the pull request, if one runs, covers the diff
 only.
 
+**Automated review and merge (2026-12-11 and 2026-12-14).** The Codex review bot reviewed pull
+request #13 at `c117b2f` when it was marked ready: code review completed, no findings (its state
+block: `has_any_findings` false); no security review was run. Like the reviews of #11 and #12 it
+covers the diff, not the statistics. The pull request was merged with a merge commit (`264d2cc`);
+the registration `1a5b211` and the results `b671815` are ancestors of `main`, the chains of all
+six rounds pass there, and CI on `264d2cc` passed 8 of 8 jobs.
+
 Mutants M85–M87 (`paired.py`: `sign_test` with the one-sided tail as its p-value, with tied
 sessions kept in the binomial count; `spearman` with the lowest instead of the average rank for
 tied values) and M88–M89 (`hybrid.py`: the effective number of components of the discrete
