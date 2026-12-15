@@ -1058,7 +1058,7 @@ def test_results_support_the_statements_made_about_them():
     probe = _load_script("mutation_probe")
     for name in ("M88_hybrid_discrete_ess_after_the_cut", "M89_hybrid_ess_inverse_largest_weight"):
         assert probe.MUTANTS[name][4] == {probe.ESS: "relation", probe.HYBRID: "survives"}
-    assert len(probe.MUTANTS) == 89
+    assert len(probe.MUTANTS) >= 89  # 89 when R39 closed; later rounds add mutants (R40: M90-M95)
 
     # post hoc: at high noise the ratio orders the base settings by the drift variance of the offset
     drift = {b["index"]: b["bias_drift_var"] for b in r["setting"]["bases"]}

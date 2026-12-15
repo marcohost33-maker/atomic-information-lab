@@ -5,6 +5,16 @@ Changelog; versioning: SemVer.
 
 ## [Unreleased]
 
+### Added -- R40 tools: tests with base settings as the unit
+- `paired.py`: `sign_flip_test` / `SignFlipTest` (exact two-sided randomisation test over the
+  `2**k` sign patterns of up to 20 cluster values, Fisher 1935), `cluster_t_test` / `ClusterT`
+  (t-test on cluster values with `k - 1` degrees of freedom, Ibragimov & Mueller 2010) and
+  `student_t_two_sided` (Student tail from the regularised incomplete beta function);
+  `MAX_SIGN_FLIP_CLUSTERS`; public exports.
+- Tests: `tests/test_r40_tools.py` (brute-force enumeration with exact fractions, exact level,
+  invariances, the Student tail against closed forms, numerical integration and tabulated
+  critical values); mutants M90-M95 (95 in total).
+
 ### Added -- R39: noise ladder for the hybrid line (eight new settings, five noise levels)
 - `paired.py`: `sign_test` / `SignTest` (exact two-sided binomial sign test over sessions, ties
   dropped) and `spearman` (rank correlation with average ranks); public exports.

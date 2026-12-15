@@ -50,6 +50,22 @@ in most sessions and worse on average -- so it is reported next to the mean, not
 two figures order a set of cells; cells of a designed grid are not a random sample, so no
 p-value comes with it.
 
+Few clusters instead of many sessions (R40)
+-------------------------------------------
+Cells of one designed grid share a base setting, so their figures are not independent; when the
+unit of inference is the base setting, there are a handful of values, one per cluster, and a
+normal approximation has nothing to rest on. ``sign_flip_test`` is the exact randomisation test
+of Fisher (1935, *The Design of Experiments*, section 21) for such values: if each cluster value
+is symmetric about zero under the null hypothesis, every one of the ``2**k`` sign patterns is
+equally likely, and the p-value is the share of patterns whose absolute sum is at least the
+observed one. It is exact for every ``k``; its smallest attainable two-sided value is
+``2 / 2**k`` (0.0078 for eight clusters, 0.00049 for twelve), which bounds how many such tests a
+family can hold. ``cluster_t_test`` is the t-statistic on the cluster values with ``k - 1``
+degrees of freedom (Ibragimov & Mueller 2010, doi:10.1198/jbes.2009.08046): valid for
+independent normal cluster values with unequal variances at levels up to 0.083 (Bakirov &
+Szekely 2006, doi:10.1007/s10958-006-0366-5). The Student tail is the regularised incomplete beta
+function evaluated by its continued fraction (Abramowitz & Stegun 26.5.8).
+
 Predictive check (falsification from the readings alone)
 --------------------------------------------------------
 ``predictive_check`` uses only what an instrument would deliver, the readings: if the model
@@ -75,7 +91,7 @@ from __future__ import annotations
 import hashlib
 from collections.abc import Sequence
 from dataclasses import dataclass
-from math import comb, erfc, exp, expm1, fsum, inf, log1p, sqrt
+from math import comb, erfc, exp, expm1, fsum, inf, lgamma, log, log1p, sqrt
 from statistics import NormalDist
 
 from .model import _finite
@@ -87,6 +103,9 @@ __all__ = [
     "PairedDifference",
     "PredictiveCheck",
     "SignTest",
+    "SignFlipTest",
+    "ClusterT",
+    "MAX_SIGN_FLIP_CLUSTERS",
     "brier",
     "mean_interval",
     "paired_difference",
@@ -94,12 +113,16 @@ __all__ = [
     "ratio_of_means",
     "sign_test",
     "spearman",
+    "sign_flip_test",
+    "cluster_t_test",
+    "student_t_two_sided",
     "holm",
     "predictive_check",
     "stream_seed",
 ]
 
 MIN_SESSIONS = 30
+MAX_SIGN_FLIP_CLUSTERS = 20  # 2**20 sign patterns
 _PIT_CLIP = 1e-12
 _STD = NormalDist()
 _SQRT2 = sqrt(2.0)
@@ -159,6 +182,32 @@ class SignTest:
     negative: int
     ties: int
     share: float
+    p_value: float
+
+
+@dataclass(frozen=True)
+class SignFlipTest:
+    """Exact two-sided sign-flip test of cluster values symmetric about zero.
+
+    ``total`` is the sum of the values, ``nonzero`` the number of values different from zero
+    (a zero value does not change the sum under any sign pattern).
+    """
+
+    n: int
+    total: float
+    nonzero: int
+    p_value: float
+
+
+@dataclass(frozen=True)
+class ClusterT:
+    """t-statistic of cluster values against zero with ``n - 1`` degrees of freedom."""
+
+    n: int
+    mean: float
+    std_error: float
+    t: float
+    df: int
     p_value: float
 
 
@@ -333,6 +382,94 @@ def spearman(a: Sequence[float], b: Sequence[float]) -> float:
     if va == 0.0 or vb == 0.0:
         raise ValueError("rank correlation is undefined for a constant sample")
     return fsum(u * v for u, v in zip(da, db, strict=True)) / sqrt(va * vb)
+
+
+def sign_flip_test(values: Sequence[float]) -> SignFlipTest:
+    """Exact two-sided randomisation test that cluster values are symmetric about zero.
+
+    The p-value is the share of the ``2**k`` sign patterns whose absolute sum reaches the
+    observed absolute sum (the observed pattern and its mirror image always do, so it is at
+    least ``2 / 2**k`` unless every value is zero, which gives 1). Sums that differ only by
+    rounding count as reached. Needs 1 to ``MAX_SIGN_FLIP_CLUSTERS`` values.
+    """
+    xs = _values(values, "values")
+    k = len(xs)
+    if not 1 <= k <= MAX_SIGN_FLIP_CLUSTERS:
+        raise ValueError(f"need 1..{MAX_SIGN_FLIP_CLUSTERS} cluster values, got {k}")
+    total = fsum(xs)
+    nonzero = [abs(x) for x in xs if x != 0.0]
+    if not nonzero:
+        return SignFlipTest(k, total, 0, 1.0)
+    target = abs(total)
+    tolerance = 1e-12 * fsum(nonzero)
+    # sums of all sign patterns of the non-zero values, built value by value
+    sums = [0.0]
+    for x in nonzero:
+        sums = [v + x for v in sums] + [v - x for v in sums]
+    hits = sum(abs(v) >= target - tolerance for v in sums)
+    return SignFlipTest(k, total, len(nonzero), hits / len(sums))
+
+
+def _beta_fraction(a: float, b: float, x: float) -> float:
+    """Continued fraction of the incomplete beta function (modified Lentz, A&S 26.5.8)."""
+    tiny = 1e-300
+    qab, qap, qam = a + b, a + 1.0, a - 1.0
+    c, d = 1.0, 1.0 - qab * x / qap
+    d = 1.0 / (d if abs(d) > tiny else tiny)
+    h = d
+    for m in range(1, 1000):
+        m2 = 2 * m
+        for num in (m * (b - m) * x / ((qam + m2) * (a + m2)), -(a + m) * (qab + m) * x / ((a + m2) * (qap + m2))):
+            d = 1.0 + num * d
+            d = 1.0 / (d if abs(d) > tiny else tiny)
+            c = 1.0 + num / c
+            c = c if abs(c) > tiny else tiny
+            h *= d * c
+        if abs(d * c - 1.0) < 1e-15:
+            return h
+    raise ArithmeticError("incomplete beta continued fraction did not converge")
+
+
+def _regularized_beta(a: float, b: float, x: float) -> float:
+    """``I_x(a, b)`` for ``a, b > 0`` and ``0 <= x <= 1``."""
+    if x <= 0.0:
+        return 0.0
+    if x >= 1.0:
+        return 1.0
+    front = exp(lgamma(a + b) - lgamma(a) - lgamma(b) + a * log(x) + b * log1p(-x))
+    if x < (a + 1.0) / (a + b + 2.0):
+        return front * _beta_fraction(a, b, x) / a
+    return 1.0 - front * _beta_fraction(b, a, 1.0 - x) / b
+
+
+def student_t_two_sided(t: float, df: int) -> float:
+    """``P(|T| >= |t|)`` for Student's t with ``df`` degrees of freedom."""
+    if isinstance(df, bool) or not isinstance(df, int) or df < 1:
+        raise ValueError("df must be a positive integer")
+    if not _finite(t):
+        if t != t:
+            raise ValueError("t must be a real number")
+        return 0.0
+    return min(1.0, _regularized_beta(df / 2.0, 0.5, df / (df + t * t)))
+
+
+def cluster_t_test(values: Sequence[float]) -> ClusterT:
+    """t-test that the mean of independent cluster values is zero (two-sided, ``k - 1`` df).
+
+    Needs at least two values. A zero spread gives ``t = 0`` for a zero mean and an infinite
+    ``t`` (p-value 0) otherwise.
+    """
+    xs = _values(values, "values")
+    k = len(xs)
+    if k < 2:
+        raise ValueError("need at least two cluster values")
+    mean = fsum(xs) / k
+    se = sqrt(fsum((x - mean) ** 2 for x in xs) / (k - 1) / k)
+    if se > 0.0:
+        t = mean / se
+    else:
+        t = 0.0 if mean == 0.0 else (inf if mean > 0.0 else -inf)
+    return ClusterT(k, mean, se, t, k - 1, student_t_two_sided(t, k - 1))
 
 
 def holm(p_values: Sequence[float], alpha: float = 0.05) -> tuple[bool, ...]:

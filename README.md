@@ -872,9 +872,9 @@ Spearman 1904, doi:10.2307/1412159).
   the only check that sees a consistent transcription error such as swapped
   rates.
 * **Reproducible mutation probe** (`scripts/mutation_probe.py`, four sharded CI jobs balanced by measured suite cost, `--shard K/N`):
-  89 mutants (model, planner, retention, identifiability, estimator, profile likelihood, the
-  Gaussian line, the hybrid line and the session-paired statistics; the count is pinned by a
-  test) are applied to a copy of `src/`; each
+  95 mutants (model, planner, retention, identifiability, estimator, profile likelihood, the
+  Gaussian line, the hybrid line, the session-paired statistics and the cluster-level tests; the
+  count is pinned by a test) are applied to a copy of `src/`; each
   suite's verdict (`relation`, `guard`, `survives`) is compared with the
   expected one, after a green baseline and a check that the copy is what was
   imported. It records the limits too: M7 (swapped rates) survives the
