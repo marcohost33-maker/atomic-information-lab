@@ -5,6 +5,19 @@ Changelog; versioning: SemVer.
 
 ## [Unreleased]
 
+### Added -- R40: transfer test of the self-diagnosis rule (registered, run pending)
+- Pre-registered run: `docs/HYBRID_TRANSFER_PROTOCOL.md`, `scripts/hybrid_transfer.py`,
+  `tests/test_r40_runner.py` and the exploration on pilot base settings
+  (`scripts/hybrid_transfer_explore.py`, `docs/HYBRID_TRANSFER_EXPLORATION.json`). Rules,
+  thresholds, base settings and session counts were fixed in a draft (`c70889e`) before the
+  exploration; only the stated probabilities were set after it. Twenty new base settings (ten
+  inside the region of R38, ten outside), six noise levels, filters with 32 and 128 components,
+  every filter scored against the simulated bit (no reference filter), the thresholds of R38/R39
+  unchanged; H42-H45 are exact sign-flip tests over base settings (Holm), H46-H47 count cells;
+  campaign S is a positive control of the scoring that voids every verdict if it fails.
+  `--replay-r39` reproduces stored Brier scores of R39 bit for bit.
+- `scripts/verify_preregistration.py`: `r40_protocol_setting` (the chain follows with the results).
+
 ### Added -- R40 tools: tests with base settings as the unit
 - `paired.py`: `sign_flip_test` / `SignFlipTest` (exact two-sided randomisation test over the
   `2**k` sign patterns of up to 20 cluster values, Fisher 1935), `cluster_t_test` / `ClusterT`

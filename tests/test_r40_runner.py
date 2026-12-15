@@ -591,3 +591,162 @@ def test_the_verifier_reads_the_setting_of_the_protocol():
         "readings_long": ht.CYCLE_READINGS * ht.LONG_REPEAT,
         "design_digest": ht.design_digest(bases),
     }
+
+
+# ------------------------------------------------------------------- the draft and the exploration
+DRAFT = "c70889e"  # runner, protocol and exploration script before the exploration: not a registration
+CHANGED_AT_REGISTRATION = {"FORECAST"}
+EXPLORATION = ROOT / "docs" / "HYBRID_TRANSFER_EXPLORATION.json"
+explore = _load("hybrid_transfer_explore")
+
+
+def _at_draft(path: str) -> str | None:
+    import subprocess
+
+    try:
+        out = subprocess.run(["git", "-C", str(ROOT), "show", f"{DRAFT}:{path}"], capture_output=True, check=False)
+    except OSError:
+        return None
+    return out.stdout.decode("utf-8") if out.returncode == 0 else None
+
+
+def _top_level(source: str) -> tuple[dict, dict, set]:
+    import ast
+
+    constants, functions, imports = {}, {}, set()
+    for node in ast.parse(source).body:
+        if isinstance(node, ast.Assign) and len(node.targets) == 1 and isinstance(node.targets[0], ast.Name):
+            constants[node.targets[0].id] = node.value
+        elif isinstance(node, ast.FunctionDef):
+            functions[node.name] = ast.dump(node)
+        elif isinstance(node, ast.Import | ast.ImportFrom):
+            imports.add(ast.dump(node))
+    return constants, functions, imports
+
+
+def test_the_runner_differs_from_its_draft_in_the_stated_probabilities_only():
+    import ast
+
+    source = _at_draft("scripts/hybrid_transfer.py")
+    if source is None:
+        pytest.skip(f"needs git history with {DRAFT}")
+    old_constants, old_functions, old_imports = _top_level(source)
+    constants, functions, imports = _top_level((ROOT / "scripts" / "hybrid_transfer.py").read_text(encoding="utf-8"))
+    assert set(old_constants) == set(constants) and old_functions == functions and old_imports == imports
+    changed = {k for k in constants if ast.dump(constants[k]) != ast.dump(old_constants[k])}
+    assert changed == CHANGED_AT_REGISTRATION
+    assert ast.literal_eval(old_constants["FORECAST"]) == dict.fromkeys(IDS, 0.5)  # the draft stated nothing
+
+
+def test_the_rules_of_the_protocol_are_those_of_the_draft():
+    """Prediction and rule of every row, the base settings and the setting (but session counts) are unchanged."""
+    draft = _at_draft("docs/HYBRID_TRANSFER_PROTOCOL.md")
+    if draft is None:
+        pytest.skip(f"needs git history with {DRAFT}")
+    old_rows, rows = _prediction_rows(draft), _prediction_rows(_frozen())
+    assert {h: r[:2] for h, r in old_rows.items()} == {h: r[:2] for h, r in rows.items()}
+    assert [r[2] for r in old_rows.values()] == ["set after the exploration"] * 6
+    assert [float(r[2]) for r in rows.values()] == [ht.FORECAST[h] for h in IDS]
+
+    def table(text: str, pattern: str) -> list:
+        return re.findall(pattern, text, re.M)
+
+    base_rows = r"^\| \d+ \| (?:inside|outside) \|.*\|\r?$"
+    assert table(draft, base_rows) == table(_frozen(), base_rows)
+    setting = r"^\| ([a-z][^|]+) \| ([^|]+) \|\r?$"
+    old_setting = {k.strip(): v.strip() for k, v in table(draft, setting)}
+    new_setting = _setting_table()
+    sessions = {"sessions campaign L, per cell", "sessions campaign S, per cell"}
+    assert {k: v for k, v in old_setting.items() if k not in sessions} == {
+        k: v for k, v in new_setting.items() if k not in sessions
+    }
+    for section in ("## Scoring against the simulated bit", "## Cluster values", "## The positive control"):
+        start = draft.index(section)
+        end = draft.index("\n## ", start + 3)
+        assert re.sub(r"\s+", " ", draft[start:end]) in re.sub(r"\s+", " ", _frozen()), section
+
+
+def _exploration() -> dict:
+    return json.loads(EXPLORATION.read_text(encoding="utf-8"))
+
+
+def test_exploration_is_labelled_and_uses_only_pilot_settings():
+    doc = _exploration()
+    assert doc["schema"] == explore.SCHEMA == "ail-hybrid-transfer-exploration-v1"
+    assert doc["status"] == explore.STATUS and doc["status"].startswith("exploratory")
+    assert doc["setting"]["seed"] == explore.SEED == ht.PILOT_SEED != ht.BASE_SEED
+    assert doc["setting"]["sessions"] == explore.COUNTS == {"L": 250, "S": 125}
+    assert doc["setting"]["bases"] == ht.draw_bases(ht.PILOT_SEED)
+    assert doc["setting"]["levels"] == list(LEVELS)
+    registered = ht.draw_bases()
+    assert all(p["k01"] != b["k01"] for p in doc["setting"]["bases"] for b in registered)
+    for campaign, sessions in (("L", 250), ("S", 125)):
+        cells = doc["campaigns"][campaign]["cells"]
+        assert [(c["base"], c["level"]) for c in cells] == [(b, lv) for b in range(20) for lv in range(6)]
+        assert {c["sessions"] for c in cells} == {sessions}
+    assert doc["projection"]["replicates"] == explore.REPLICATES == 1000
+    assert set(doc["projection"]["confirmed_share"]) == set(IDS)
+    # run on a clean tree at the draft commit, with the draft's runner
+    assert doc["provenance"]["dirty"] is False and doc["provenance"]["git_head"].startswith(DRAFT)
+    source = _at_draft("scripts/hybrid_transfer.py")
+    if source is not None:
+        import hashlib
+
+        assert doc["provenance"]["sha256_runner"] == hashlib.sha256(source.encode("utf-8")).hexdigest()
+
+
+def test_exploration_verdicts_recomputed_from_its_cells():
+    doc = _exploration()
+    l_cells, s_cells = doc["campaigns"]["L"]["cells"], doc["campaigns"]["S"]["cells"]
+    got = ht.decide(l_cells, s_cells)
+    assert {h: p["verdict"] for h, p in got["predictions"].items()} == {
+        h: p["verdict"] for h, p in doc["pilot"]["predictions"].items()
+    }
+    assert got["control"]["pass"] == doc["pilot"]["control"]["pass"]
+
+
+def test_protocol_quotes_the_exploration_as_stored():
+    """Every figure the protocol quotes from the exploration, recomputed from the stored cells."""
+    import statistics
+
+    doc = _exploration()
+    flat = re.sub(r"\s+", " ", _frozen())
+    l_cells, s_cells = doc["campaigns"]["L"]["cells"], doc["campaigns"]["S"]["cells"]
+    got = ht.decide(l_cells, s_cells)
+    p = got["predictions"]
+    assert got["control"]["pass"] and f"{got['control']['largest_abs_z']:.2f}" == "2.49"
+    assert "the largest of the 84 `|z|` is 2.49" in flat
+    assert [p[h]["verdict"] for h in IDS] == ["CONFIRMED"] * 4 + ["REFUTED", "CONFIRMED"]
+    assert all(p[h]["t_test_holm_rejected"] for h in IDS[:4])
+    for h in ("H42", "H44"):
+        assert p[h]["clusters"] == 20 and p[h]["p_value"] == 2 / 2**20
+        assert all(v[ht.CLUSTER_TESTS[h][0]] > 0.0 for v in got["clusters"].values())
+    assert p["H43"]["clusters"] == 11 and f"{p['H43']['sum']:.2f}" == "-18.75" and p["H43"]["p_value"] == 4 / 2**11
+    behind = [v["behind"] for v in got["clusters"].values() if v["behind"] is not None]
+    assert sum(v < 0.0 for v in behind) == 10 and "11 contributing, sum -18.75, p-value 0.00195" in flat
+    assert p["H45"]["clusters"] == 18 and f"{p['H45']['sum']:+.2f}" == "+5.87"
+    assert f"{p['H45']['p_value']:.6f}" == "0.000137" and "sum +5.87, p-value 0.000137" in flat
+    delta = [v["rule-over-baseline"] for v in got["clusters"].values() if v["rule-over-baseline"] is not None]
+    assert (f"{min(delta):.2f}", f"{max(delta):.2f}") == ("-0.04", "1.25") and "between -0.04 and 1.25" in flat
+    acc = p["H46"]["accuracy"]
+    assert (acc["32"]["decided_ahead"], acc["32"]["decided_behind"]) == (12, 5)
+    assert (acc["32"]["right_ahead"], acc["32"]["right_behind"], acc["128"]["decided"]) == (12, 5, 1)
+    assert '17 of 120 (12 "ahead", 5 "behind", the rule right in all 17)' in flat
+    assert p["H47"]["zone"] == 165 and p["H47"]["decided_behind_in_zone"] == []
+    zone = [r[f"z_{n}"] for r in got["cells"].values() for n in ("32", "128") if r[f"safe_{n}"]]
+    assert f"{min(zone):.2f}" == "-1.21" and "165 of the 240" in flat and "-1.21" in flat
+    # the price of the bit
+    for pair, figure in (("32", "0.114"), ("128", "0.078"), ("eq32", "0.163"), ("eq128", "0.113")):
+        ratios = [abs(c[pair]["y"]["z"]) / abs(c[pair]["t"]["z"]) for c in s_cells if abs(c[pair]["t"]["z"]) > 2]
+        assert f"{statistics.median(ratios):.3f}" == figure and figure in flat
+    # run times and the projection
+    seconds = doc["pilot"]["reported"]["seconds_per_session"]
+    for label, figure in (("discrete-32", "0.0079"), ("optimal-128", "0.0104"), ("discrete-128", "0.0271")):
+        assert f"{seconds[label]:.4f}" == figure and f"`{label}` {figure} s" in flat
+    share = doc["projection"]["confirmed_share"]
+    assert [round(100 * share[h], 1) for h in IDS] == [100.0, 99.4, 100.0, 99.9, 4.4, 2.8]
+    # H46: one "behind" cell of N = 128 within reach of the Holm limit with four times the sessions
+    cells128 = [r["z_128"] for r in got["cells"].values() if r["rule_128"] == -1]
+    assert len(cells128) == 16 and sum(z <= -1.77 for z in cells128) == 1
+    # the stated probabilities in the protocol are those of the runner
+    assert ht.FORECAST == {"H42": 0.95, "H43": 0.8, "H44": 0.95, "H45": 0.85, "H46": 0.1, "H47": 0.85}

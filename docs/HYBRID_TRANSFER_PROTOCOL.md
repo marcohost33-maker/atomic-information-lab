@@ -1,13 +1,16 @@
 # R40 pre-registered campaigns: does the self-diagnosis rule transfer? (follow-up of R39)
 
-**Status: DRAFT, not a registration.** The rules, thresholds, base settings and campaigns below
-are fixed in this draft before any exploration; the draft is committed together with the runner
-(`scripts/hybrid_transfer.py`) and the exploration script (`scripts/hybrid_transfer_explore.py`)
-before the exploration runs. The exploration runs on *pilot* base settings only, and from it only
-the stated probabilities and the session counts may still change. The registration commit
-replaces this paragraph, fills in the stated probabilities and lists every change since the
-draft. The results file `docs/HYBRID_TRANSFER_RESULTS.json` is produced afterwards by the
-unchanged runner. Changes after the run go under *Deviations* below, never into the rules.
+**Status:** registered before any filter was run on the twenty base settings below. This file,
+`scripts/hybrid_transfer.py` with its tests (`tests/test_r40_runner.py`) and the output of the
+exploration on pilot base settings (`docs/HYBRID_TRANSFER_EXPLORATION.json`) are committed
+together. The rules, thresholds, base settings, campaigns and session counts were fixed in a
+draft (`c70889e`, not a registration) that held this protocol, the runner and the exploration
+script, before the exploration ran; the exploration ran at that commit on a clean tree. A commit
+after the draft (`a53fe1f`) added tests and the verifier's parser and touched neither the runner
+nor this protocol. What changed since the draft is listed under *Changes since the draft*; no
+rule is among it. The results file `docs/HYBRID_TRANSFER_RESULTS.json` is produced afterwards
+by the unchanged runner. Changes after the run go under *Deviations* below, never into the
+rules.
 
 ## Why this run
 
@@ -196,18 +199,19 @@ with its own Holm correction and decides nothing.
 ## Predictions and decision rules
 
 "Stated probability" is the registrant's probability, fixed at registration, that the
-prediction will be confirmed. H42 to H45 form one Holm family at family-wise level 0.05 (the
+prediction will be confirmed. The Brier score of these six forecasts is reported with the
+outcome (a constant 0.5 scores 0.25). H42 to H45 form one Holm family at family-wise level 0.05 (the
 four sign-flip p-values). A cluster prediction is **confirmed** if its test is rejected by Holm,
 the sum of the values has the predicted sign, and at least eight base settings contribute.
 
 | ID | Prediction | Rule | Stated probability |
 |---|---|---|---|
-| H42 | L: where the rule says "ahead", the discrete filter is ahead | cluster test on `ahead_c`: rejected by Holm, sum positive, at least 8 contributing base settings | set after the exploration |
-| H43 | L: where the rule says "behind", the sampled filter with four times the particles is ahead | cluster test on `behind_c`: rejected by Holm, sum negative, at least 8 contributing base settings | set after the exploration |
-| H44 | L: with the same number of components the discrete filter is ahead | cluster test on `equal_c`: rejected by Holm, sum positive, at least 8 contributing base settings | set after the exploration |
-| H45 | L: the rule beats the noise baseline where they disagree | cluster test on `delta_c`: rejected by Holm, sum positive, at least 8 contributing base settings | set after the exploration |
-| H46 | L: the rule is right in the cells that are decided | for `N` = 32 and for `N` = 128 separately, among the cells whose pair is decided: at least three decided on each side, and the balanced accuracy of the rule side (mean of the share right among the cells decided "ahead" and the share right among those decided "behind") at least 0.9 | set after the exploration |
-| H47 | L: there is a safe zone | no (cell, N) with `E_N <= N / 4` is decided "behind", and at least 24 of the 240 (cell, N) are in the zone | set after the exploration |
+| H42 | L: where the rule says "ahead", the discrete filter is ahead | cluster test on `ahead_c`: rejected by Holm, sum positive, at least 8 contributing base settings | 0.95 |
+| H43 | L: where the rule says "behind", the sampled filter with four times the particles is ahead | cluster test on `behind_c`: rejected by Holm, sum negative, at least 8 contributing base settings | 0.80 |
+| H44 | L: with the same number of components the discrete filter is ahead | cluster test on `equal_c`: rejected by Holm, sum positive, at least 8 contributing base settings | 0.95 |
+| H45 | L: the rule beats the noise baseline where they disagree | cluster test on `delta_c`: rejected by Holm, sum positive, at least 8 contributing base settings | 0.85 |
+| H46 | L: the rule is right in the cells that are decided | for `N` = 32 and for `N` = 128 separately, among the cells whose pair is decided: at least three decided on each side, and the balanced accuracy of the rule side (mean of the share right among the cells decided "ahead" and the share right among those decided "behind") at least 0.9 | 0.10 |
+| H47 | L: there is a safe zone | no (cell, N) with `E_N <= N / 4` is decided "behind", and at least 24 of the 240 (cell, N) are in the zone | 0.85 |
 
 Every prediction is reported as CONFIRMED, REFUTED or (control failed) VOID; a refuted
 prediction is a result, not a reason to change a campaign. H46 and H47 count cells; they are
@@ -240,7 +244,7 @@ matching): equal number of components (`eq32`, `eq128`, H44) is the arm at equal
 cost, the rule's pairs (four times the particles) are kept as in R38 and R39 and their run times
 are reported.
 
-## What was seen before this draft, and what was not
+## What was seen before registration, and what was not
 
 Not seen: any output of any filter on any of the twenty base settings above. No pilot, dry run,
 exploration or test touches them; they were printed (parameters and plans only) to write the
@@ -270,6 +274,59 @@ Seen:
 4. **`--replay-r39`**: the per-session function of this runner, fed with the random streams of
    R39, reproduces the stored Brier scores of all four filters of R39 in cells `s00/x0.5` and
    `s08/x0.5` bit for bit (eight figures, already public).
+5. **The exploration** (`docs/HYBRID_TRANSFER_EXPLORATION.json`, run at `c70889e`): the draft
+   runner on the twenty pilot base settings (seed 900040, the layout above) with 250 sessions
+   per cell in L and 125 in S. Its figures are summarised in the next section. They were the
+   first figures of this design that were looked at, and they set the stated probabilities.
+
+## What the exploration showed (pilot base settings, not the registered ones)
+
+* **Control**: passed; the largest of the 84 `|z|` is 2.49.
+* **H42 to H45**: all four confirmed. H42 and H44: 20 contributing base settings, all values
+  positive, sign-flip p-value `2 / 2^20`. H43: 11 contributing, sum -18.75, p-value 0.00195
+  (ten of the eleven values negative). H45: 18 contributing, sum +5.87, p-value 0.000137. The
+  t-test rejects in all four as well.
+* **H46**: refuted. Against the simulated bit few cells are decided one by one: for `N` = 32,
+  17 of 120 (12 "ahead", 5 "behind", the rule right in all 17); for `N` = 128 one cell.
+* **H47**: confirmed; 165 of the 240 (cell, N) lie in the zone, none is decided "behind", the
+  smallest `z` there is -1.21.
+* **The price of the bit**: on the short plans of S, over the cells in which the difference
+  against the exact filter has `|z| > 2`, the median ratio of `|z|` against the bit to `|z|`
+  against the exact filter is 0.114 (pair `32`), 0.078 (`128`), 0.163 (`eq32`) and 0.113
+  (`eq128`). Scoring against the bit costs a factor of about 6 to 13 in `z`; this is why the
+  cells are combined per base setting before anything is decided.
+* **Run time per session** (100 readings, this machine): `discrete-32` 0.0079 s, `optimal-128`
+  0.0104 s, `discrete-128` 0.0271 s, `optimal-512` 0.0397 s, `optimal-32` 0.0031 s. At equal
+  `N` the discrete filter takes about 2.5 times as long in this implementation; the rule's pairs
+  (four times the particles) take about as long as each other (ratios 1.3 and 1.5).
+* **The projection** to 1000 sessions confirms H42 to H45 in 100, 99.4, 100 and 99.9 % of 1000
+  redrawn grids, H46 in 4.4 % and H47 in 2.8 %. For H46 and H47, which count single cells,
+  the projection is not a guide: it centres each cell on its pilot estimate and adds the
+  predictive variance, so for a cell without a true difference the projected `z` has a spread
+  of 3 instead of 1, and among 165 zone cells some are then always decided "behind". This was
+  seen only after the run of the exploration script; the script is kept as it ran.
+
+**Stated probabilities.** H42 and H44 0.95: decided at the smallest attainable p-value already
+with a quarter of the sessions; what is left is that the registered base settings differ. H43
+0.80: on the pilot settings 11 of 20 base settings reach the rule's "behind" side; if the
+registered ones behave alike, eight or more do with a probability of about 0.94, and the test
+then rejects with high probability; the sign held in ten of eleven. H45 0.85: 18 contributors
+and a small p-value, but the margin per base setting is small (the values lie between -0.04
+and 1.25) and comes mostly from base settings with a small drift, where the baseline says "behind"
+and the rule "ahead". H46 0.10: it needs three cells decided "behind" for `N` = 128; on the
+pilot settings one of the 16 "behind" cells of `N` = 128 has a `z` that would double to beyond
+the Holm limit (about 3.5) with four times the sessions. H47 0.85: no zone cell is near the
+limit on the pilot settings; with true differences that are not negative, a zone cell is decided
+"behind" by chance with a probability of at most about 0.05 over both pairs.
+
+## Changes since the draft
+
+1. The stated probabilities (runner: `FORECAST`, all 0.5 in the draft; protocol: "set after the
+   exploration").
+2. The status paragraph, the heading and item 5 of *What was seen*, the section *What the
+   exploration showed*, and the sentence on the Brier score of the forecasts.
+3. Nothing else: no rule, threshold, base setting, level, session count or campaign; the runner
+   differs from the draft in `FORECAST` only (tested).
 
 ## If the run stops with an error
 

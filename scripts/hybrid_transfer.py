@@ -188,13 +188,13 @@ CLUSTER_TESTS = {  # id: (what the cluster value is, predicted sign); "ahead"/"b
     "H45": ("rule-over-baseline", 1),
 }
 DESCRIBED_CLUSTER_VALUES = ("ahead-32", "behind-32", "ahead-128", "behind-128")  # reported, no verdict
-FORECAST = {  # stated probabilities; DRAFT -- set after the exploration on pilot settings
-    "H42": 0.5,
-    "H43": 0.5,
-    "H44": 0.5,
-    "H45": 0.5,
-    "H46": 0.5,
-    "H47": 0.5,
+FORECAST = {  # stated probabilities, set after the exploration on pilot settings (the rules were fixed before it)
+    "H42": 0.95,
+    "H43": 0.8,
+    "H44": 0.95,
+    "H45": 0.85,
+    "H46": 0.1,
+    "H47": 0.85,
 }
 
 
