@@ -1,15 +1,16 @@
 """Check the evidence chain of a pre-registered run from git history alone (R30, AIL-03 / AIL4-04).
 
 Usage:
-    python scripts/verify_preregistration.py [--repo DIR] [--chain r29|r33|r34|r37|r38|r39|all] [--head REV]
+    python scripts/verify_preregistration.py [--repo DIR] [--chain r29|r33|r34|r37|r38|r39|r40|all] [--head REV]
     python scripts/verify_preregistration.py [--repo DIR] [--prereg COMMIT] [--head REV]   (R29 files)
 
-Chains (R34b, R37, R38, R39): ``r29`` (default; protocol ``docs/ESTIMATOR_PROTOCOL.md`` registered
-in ``1097c2d``), ``r33`` (``docs/PL_FALSIFICATION_PROTOCOL.md``, runner registered in ``01048a6``),
-``r34`` (``docs/GAUSSIAN_PROTOCOL.md``, registered in ``f1eb353``), ``r37``
+Chains (R34b, R37, R38, R39, R40): ``r29`` (default; protocol ``docs/ESTIMATOR_PROTOCOL.md``
+registered in ``1097c2d``), ``r33`` (``docs/PL_FALSIFICATION_PROTOCOL.md``, runner registered in
+``01048a6``), ``r34`` (``docs/GAUSSIAN_PROTOCOL.md``, registered in ``f1eb353``), ``r37``
 (``docs/HYBRID_PROTOCOL.md``, registered in ``4d37fd3``), ``r38``
-(``docs/HYBRID_BLIND_PROTOCOL.md``, registered in ``2c4d883``) and ``r39``
-(``docs/HYBRID_LADDER_PROTOCOL.md``, registered in ``1a5b211``); ``all`` checks every chain. C5 is
+(``docs/HYBRID_BLIND_PROTOCOL.md``, registered in ``2c4d883``), ``r39``
+(``docs/HYBRID_LADDER_PROTOCOL.md``, registered in ``1a5b211``) and ``r40``
+(``docs/HYBRID_TRANSFER_PROTOCOL.md``, registered in ``73b049b``); ``all`` checks every chain. C5 is
 chain-specific; for ``r33`` it is not implemented and listed under ``not_checked`` instead of
 being counted as a pass. Prints a JSON report and exits 0 only if every check passes.
 
@@ -405,6 +406,63 @@ def r40_protocol_setting(text: str) -> dict:
     return _setting_rows(text, R40_ROWS)
 
 
+def r40_results_setting(results: dict) -> dict:
+    """The R40 quantities as the runner recorded them, the digest recomputed, and what each campaign ran."""
+    st, camp = results["setting"], results["campaigns"]
+    bases, levels = st["bases"], st["levels"]
+    design = {"levels": levels, "bases": bases}
+    recomputed = hashlib.sha256(json.dumps(design, sort_keys=True, separators=(",", ":")).encode()).hexdigest()
+    l_cells, s_cells = camp["L"]["cells"], camp["S"]["cells"]
+    return {
+        "base_seed": st["base_seed"],
+        "bases": len(bases),
+        "inside": sum(b["stratum"] == "inside" for b in bases),
+        "anchored": sum(bool(b["anchored"]) for b in bases),
+        "levels": levels,
+        "sessions_l": st["sessions"]["L"],
+        "sessions_s": st["sessions"]["S"],
+        "readings_short": st["readings"]["short"],
+        "readings_long": st["readings"]["long"],
+        "design_digest": st["design_digest"],
+        "recomputed_digest": recomputed,
+        "scale": st["scale"],
+        "grid": sorted([b["index"], level] for b in bases for level in range(len(levels))),
+        "ran_cells": {
+            "L": sorted([c["base"], c["level"]] for c in l_cells),
+            "S": sorted([c["base"], c["level"]] for c in s_cells),
+        },
+        "ran_noise": sorted({(c["level"], c["noise_factor"]) for c in (*l_cells, *s_cells)}),
+        "ran_sessions": {"L": sorted({c["sessions"] for c in l_cells}), "S": sorted({c["sessions"] for c in s_cells})},
+        "plan_lengths": [
+            sorted({len(b["short_plan"]) for b in bases}),
+            sorted({len(b["long_cycle"]) for b in bases}),
+        ],
+        "strata": [b["stratum"] for b in sorted(bases, key=lambda b: b["index"])],
+        "predictions": sorted(results["predictions"], key=lambda k: int(k[1:])),
+    }
+
+
+def _c5_r40(proto_pre: str | None, results_text: str | None) -> dict:
+    want = r40_protocol_setting(proto_pre or "")
+    got = r40_results_setting(json.loads(results_text or "{}"))
+    return {
+        "pass": all(got[k] == v for k, v in want.items())
+        and got["recomputed_digest"] == want["design_digest"]
+        and got["scale"] == 1.0
+        and got["ran_cells"] == {"L": got["grid"], "S": got["grid"]}
+        and len(got["grid"]) == want["bases"] * len(want["levels"])
+        and got["ran_noise"] == list(enumerate(want["levels"]))
+        and got["ran_sessions"] == {"L": [want["sessions_l"]], "S": [want["sessions_s"]]}
+        and got["plan_lengths"][0] == [want["readings_short"]]
+        and len(got["plan_lengths"][1]) == 1
+        and want["readings_long"] % got["plan_lengths"][1][0] == 0
+        and got["strata"] == ["inside"] * want["inside"] + ["outside"] * (want["bases"] - want["inside"])
+        and got["predictions"] == [f"H{i}" for i in range(42, 48)],
+        "protocol": want,
+        "results": got,
+    }
+
+
 def _c5_r39(proto_pre: str | None, results_text: str | None) -> dict:
     want = r39_protocol_setting(proto_pre or "")
     got = r39_results_setting(json.loads(results_text or "{}"))
@@ -486,6 +544,12 @@ CHAINS = {
         "protocol": "docs/HYBRID_LADDER_PROTOCOL.md",
         "results": "docs/HYBRID_LADDER_RESULTS.json",
         "setting": _c5_r39,
+    },
+    "r40": {
+        "prereg": "73b049b",
+        "protocol": "docs/HYBRID_TRANSFER_PROTOCOL.md",
+        "results": "docs/HYBRID_TRANSFER_RESULTS.json",
+        "setting": _c5_r40,
     },
 }
 

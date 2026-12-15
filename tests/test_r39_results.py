@@ -594,7 +594,7 @@ def _load_verifier():
 @needs_history
 def test_verifier_passes_the_r39_chain():
     vp = _load_verifier()
-    assert list(vp.CHAINS)[-1] == "r39"
+    assert "r39" in vp.CHAINS
     rep = vp.verify_chain(ROOT, "r39")
     assert rep["all_pass"], {k: v["pass"] for k, v in rep["checks"].items()}
     assert rep["registration_commit"] == REGISTRATION and not rep["not_checked"]
@@ -1125,7 +1125,7 @@ def test_results_support_the_statements_made_about_them():
             ),
         ),
         "findings": (
-            _flat("docs/FINDINGS.md", "\n## 13. R39", "\n## 14. Not checked"),
+            _flat("docs/FINDINGS.md", "\n## 13. R39", "\n## 14. R40"),
             (
                 "expected 9.8 confirmations",
                 "Brier score is 0.042",

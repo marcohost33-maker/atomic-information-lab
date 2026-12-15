@@ -360,4 +360,109 @@ same seed and the same rules.
 
 ## Deviations
 
-None yet (draft).
+None in the run: one run at the registration commit `73b049b` in a clean worktree, with the
+registered seed, base settings, levels and session counts; it ended without error, and no
+session, cell or campaign was added, dropped or repeated.
+
+In the reporting, three points, found by an independent reading of the runner against this
+protocol while the run was computing (before any figure of it existed):
+
+1. The runner scores the forecasts only over predictions that are not VOID; had the control
+   failed, the Brier score of the six forecasts promised above would have been missing. The
+   control passed and the score is stored.
+2. "The rule's and the baseline's accuracy per `N` and per stratum": for the baseline the runner
+   stores only the number of cells whose point estimate lies on the baseline's side, not the
+   counts among decided cells. Those are computed in the outcome below from the stored per-cell
+   table (arithmetic on stored figures, no new session) and labelled.
+3. Campaign S's power comparison is stored as the lists of `z` against the bit and against the
+   exact filter; the median ratio quoted below is computed from them, as for the exploration.
+
+## Outcome (appended after the run; rules above unchanged)
+
+**Run.** 2026-12-15, 22:54:18Z to 23:42:35Z, four cores, 193 CPU-minutes by the runner's count
+(L 175, S 18). The results file `docs/HYBRID_TRANSFER_RESULTS.json` was committed alone in
+`7a0dbc3`, the direct child of the registration (`verify_preregistration.py --chain r40`: C1 to
+C5 pass, nothing else differs between the two commits). External anchor (GitHub activity log of the branch, not
+commit dates): the registration was pushed at 22:54:12Z, the results at 23:42:49Z.
+
+**Positive control: passed.** None of the 84 tests is rejected at family-wise level 0.01; the
+largest `|z|` is 2.40 (`s03/128`, p = 0.016). Pooled over all 120 cells, `y - t` has
+`z` = +0.93, -0.63, +0.20 and +0.85 for the pairs `32`, `128`, `eq32` and `eq128`.
+
+| ID | Verdict | Figures |
+|---|---|---|
+| H42 | CONFIRMED | 20 base settings contribute, all values positive; sum +56.06; sign-flip p = 2 / 2^20 = 1.9e-6; t = 11.3 (df 19), p = 6.7e-10 |
+| H43 | CONFIRMED | 11 contribute, ten negative (`s01`: +1.17); sum -36.62; p = 6 / 2^11 = 0.0029; t = -4.05 (df 10), p = 0.0023 |
+| H44 | CONFIRMED | 20 contribute, all positive; sum +136.29; p = 1.9e-6; t = 17.1 (df 19), p = 5.6e-13 |
+| H45 | CONFIRMED | 14 contribute (in the other six, rule and baseline agree in all twelve (cell, N)), ten positive, four negative (`s05` -0.06, `s15` -0.10, `s16` -0.25, `s19` -0.30); sum +5.98; p = 0.0161, the largest of the four and below its Holm limit of 0.05; t = 2.65 (df 13), p = 0.020 |
+| H46 | CONFIRMED | `N` = 32: 72 of 120 cells decided, 54 "ahead" (53 as the rule says), 18 "behind" (17), balanced accuracy 0.963; `N` = 128: 20 decided, 17 "ahead" (17), 3 "behind" (3), balanced accuracy 1.0 -- three "behind" is the registered minimum |
+| H47 | CONFIRMED | 148 of the 240 (cell, N) lie in the zone (63 for `N` = 32, 85 for `N` = 128); none is decided "behind", 64 are decided "ahead"; the smallest `z` in the zone is +0.31 (`N` = 32) and -1.06 (`N` = 128) |
+
+The t-tests on the same cluster values reject in all four as well (their own Holm family).
+**Forecasts**: six of six confirmed where the stated probabilities expected 4.5; Brier score
+0.150 (a constant 0.5 scores 0.25; exactly right probabilities would expect 0.100). Of the
+0.150, 0.135 come from H46, stated at 0.10.
+
+**Reported without a prediction.**
+
+* Decided cells per level, "ahead" / "behind" / not decided of 20, from noise factor 0.35 to
+  11.2: pair `32` 17/0/3, 15/0/5, 12/0/8, 7/1/12, 3/7/10, 0/10/10; pair `128` 4/0/16, 5/0/15,
+  6/0/14, 2/0/18, 0/0/20, 0/3/17; `eq32` 111 "ahead", one "behind" (`s16/x11.2`, z = -2.86),
+  eight not decided; `eq128` 108 "ahead", none "behind", twelve not decided.
+* The two decided cells against the rule, both for `N` = 32 and both in base settings of the
+  outside stratum: `s12/x2.8` (`E_32 / 32` = 0.586, rule "behind", decided "ahead" with
+  z = +4.18; within 5 % of the threshold) and `s17/x11.2` (0.428, rule "ahead", decided
+  "behind" with z = -3.34). For `N` = 128 no decided cell is against the rule.
+* By stratum, among decided cells: `N` = 32 inside 36 decided, all as the rule says (24
+  "ahead", 12 "behind"); outside 36, of which 34 (29 of 30 "ahead", 5 of 6 "behind", balanced
+  accuracy 0.9); `N` = 128 inside 10 (9 and 1), outside 10 (8 and 2), all as the rule says.
+* Point estimate on the named side, all 120 cells: the rule 104 (`N` = 32) and 108 (`N` =
+  128), the baseline 95 and 93; inside / outside: rule 53 / 51 and 51 / 57, baseline 52 / 43
+  and 46 / 47.
+* Cluster tests per `N`: `ahead-32` 20 contribute, p = 1.9e-6; `behind-32` 11, sum -45.16,
+  p = 0.0029; `ahead-128` 20, p = 1.9e-6; `behind-128` 9, sum -13.82, p = 0.023. Per stratum
+  (ten base settings each, smallest attainable p-value 2 / 2^10 = 0.002 with ten contributors):
+  inside `ahead` 10 contribute, p = 0.002; `behind` 8, p = 0.023; `equal` 10, p = 0.002;
+  rule over baseline 6, p = 0.063; outside `ahead` 10, p = 0.002; `behind` 3, p = 0.25;
+  `equal` 10, p = 0.002; rule over baseline 8, p = 0.20.
+* Spearman's rank correlation between `E_N / N` and `z` over the 120 cells: -0.764 (`N` = 32)
+  and -0.615 (`N` = 128).
+* `E_N` within 5 % of `9 N / 16`: `s04/x11.2`, `s05/x2.8`, `s07/x2.8`, `s12/x2.8`, `s16/x5.6`
+  (`N` = 32); `s00/x5.6`, `s02/x2.8`, `s07/x5.6` (`N` = 128).
+* Run time per session of 100 readings (this machine): `discrete-32` 0.0078 s, `optimal-32`
+  0.0030 s, `optimal-128` 0.0103 s, `discrete-128` 0.0268 s, `optimal-512` 0.0392 s; the rule's
+  pairs differ by factors of 1.32 (`optimal-128` / `discrete-32`) and 1.46 (`optimal-512` /
+  `discrete-128`).
+* Campaign S: over the cells whose difference against the exact filter has `|z| > 2` (119,
+  120, 120 and 119), the median ratio of `|z|` against the bit to `|z|` against the exact
+  filter is 0.085 (`32`), 0.050 (`128`), 0.173 (`eq32`) and 0.082 (`eq128`). Against the
+  exact filter the difference favours the discrete filter in all 120 cells for all four pairs on
+  these 12-reading plans (point estimates; `|z|` from 1.9 to 34). The exact filter carries 128
+  to 8192 components at the last reading (cell means).
+
+**Post hoc** (computed from the results file after the run; no session added):
+
+1. The baseline among decided cells (deviation 2): `N` = 32, right in 44 of the 54 "ahead" and
+   in 18 of the 18 "behind", balanced accuracy 0.907; `N` = 128, 17 of 17 and 3 of 3, 1.0. The
+   noise baseline would have met the limit of H46 as well. H46 does not separate the rule from
+   the baseline; H45 is the registered comparison of the two.
+2. Where rule and baseline disagree, the rule always says "ahead" and the baseline "behind" (the
+   higher levels at which `E_N` stays small). `N` = 32: 33 such cells, 21 with the point
+   estimate on the rule's side, ten decided, nine of them as the rule says (not `s17/x11.2`);
+   `N` = 128: 25 such cells, 20 on the rule's side, none decided. Cell by cell, H45 rests on
+   ten decided cells of `N` = 32.
+3. Thresholds on the decided cells: for `N` = 32 none classifies all 72 (decided "ahead" up to
+   0.586 `N`, "behind" from 0.428 `N`); the best, between 0.425 `N` and 0.427 `N`, gets 71;
+   0.5 `N`, the registered 9/16 `N` and 0.6 `N` get 70. For `N` = 128 any threshold between
+   0.257 `N` and 0.653 `N` classifies all 20.
+4. Size: per level, the mean over the twenty base settings of the Brier difference of pair `32`
+   is +6.0e-4, +5.5e-4, +4.8e-4, +1.1e-4, -7.5e-4 and -1.75e-3, that is +1.25 %, +0.99 %,
+   +0.71 %, +0.13 %, -0.71 % and -1.39 % of the mean Brier score of `discrete-32`; for pair
+   `128` between +0.32 % and -0.12 %. Against the simulated bit, the differences the verdicts
+   rest on are about a hundredth of the score.
+5. The forecast of H46. On the pilot base settings at a quarter of the sessions 17 and 1 cells
+   were decided (`N` = 32 and 128); here 72 and 20. The probability of 0.10 was argued from the
+   one pilot cell of `N` = 128 that might cross the Holm limit and did not allow for how many
+   more cells four times the sessions decide; the projection that also pointed low was known to
+   be no guide for counts of cells (see the exploration above). One outcome cannot show that a
+   probability was wrong; this one cost most of the Brier score.

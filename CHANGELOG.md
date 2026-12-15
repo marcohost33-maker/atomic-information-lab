@@ -5,7 +5,7 @@ Changelog; versioning: SemVer.
 
 ## [Unreleased]
 
-### Added -- R40: transfer test of the self-diagnosis rule (registered, run pending)
+### Added -- R40: transfer test of the self-diagnosis rule (twenty new base settings, scored against the simulated bit)
 - Pre-registered run: `docs/HYBRID_TRANSFER_PROTOCOL.md`, `scripts/hybrid_transfer.py`,
   `tests/test_r40_runner.py` and the exploration on pilot base settings
   (`scripts/hybrid_transfer_explore.py`, `docs/HYBRID_TRANSFER_EXPLORATION.json`). Rules,
@@ -16,7 +16,23 @@ Changelog; versioning: SemVer.
   unchanged; H42-H45 are exact sign-flip tests over base settings (Holm), H46-H47 count cells;
   campaign S is a positive control of the scoring that voids every verdict if it fails.
   `--replay-r39` reproduces stored Brier scores of R39 bit for bit.
-- `scripts/verify_preregistration.py`: `r40_protocol_setting` (the chain follows with the results).
+- Results `docs/HYBRID_TRANSFER_RESULTS.json`, from one run at the registration commit `73b049b`
+  in a clean worktree, committed alone in `7a0dbc3`. Positive control passed (84 tests, largest
+  `|z|` 2.40); H42-H47 all confirmed (stated probabilities expected 4.5; Brier score 0.150, most
+  of it from H46, stated at 0.10). Outcome, deviations of the reporting (found by an independent
+  reading before any figure existed) and post hoc figures below the frozen part of the protocol.
+- Findings N-75 to N-79 (FINDINGS section 14; "Not checked" is now section 15): the rule of R39
+  transfers pooled over base settings, for `N` = 32 and 128 and outside the region of R38; it
+  beats the noise level alone narrowly (p = 0.016) and not stratum by stratum; two decided cells
+  contradict it; the noise baseline would also have met the limit of H46 (post hoc); against the
+  simulated bit the differences are about a hundredth of the Brier score and `|z|` is 0.05 to
+  0.17 times that against the exact filter.
+- `scripts/verify_preregistration.py`: `r40_protocol_setting`, `r40_results_setting` and
+  `--chain r40` (design digest recomputed; base settings, strata, levels, session counts, plan
+  lengths and the cells of both campaigns); `--chain all` and CI include it.
+- Tests: `tests/test_r40_results.py` (every verdict and stored block re-derived with code written
+  again, base settings against the protocol, one cell of S and two filters of one cell of L
+  recomputed from all sessions, provenance from git, chain `r40` with 25 negative controls).
 
 ### Added -- R40 tools: tests with base settings as the unit
 - `paired.py`: `sign_flip_test` / `SignFlipTest` (exact two-sided randomisation test over the
