@@ -16,23 +16,28 @@ Changelog; versioning: SemVer.
   unchanged; H42-H45 are exact sign-flip tests over base settings (Holm), H46-H47 count cells;
   campaign S is a positive control of the scoring that voids every verdict if it fails.
   `--replay-r39` reproduces stored Brier scores of R39 bit for bit.
-- Results `docs/HYBRID_TRANSFER_RESULTS.json`, from one run at the registration commit `73b049b`
-  in a clean worktree, committed alone in `7a0dbc3`. Positive control passed (84 tests, largest
-  `|z|` 2.40); H42-H47 all confirmed (stated probabilities expected 4.5; Brier score 0.150, most
-  of it from H46, stated at 0.10). Outcome, deviations of the reporting (found by an independent
-  reading before any figure existed) and post hoc figures below the frozen part of the protocol.
+- Results `docs/HYBRID_TRANSFER_RESULTS.json`, from one run at the registration commit `73b049b` in
+  a clean worktree, committed alone in `7a0dbc3`. Positive control passed (84 tests, largest `|z|`
+  2.40); H42-H47 all confirmed (stated probabilities expected 4.5; Brier score 0.150, most of it
+  from H46, stated at 0.10). Outcome, deviations of the reporting (found by an independent reading
+  before any figure of the run existed) and post hoc figures below the frozen part of the protocol.
 - Findings N-75 to N-79 (FINDINGS section 14; "Not checked" is now section 15): the rule of R39
-  transfers pooled over base settings, for `N` = 32 and 128 and outside the region of R38; it
-  beats the noise level alone narrowly (p = 0.016) and not stratum by stratum; two decided cells
-  contradict it; the noise baseline would also have met the limit of H46 (post hoc); against the
-  simulated bit the differences are about a hundredth of the Brier score and `|z|` is 0.05 to
-  0.17 times that against the exact filter.
+  transfers pooled over base settings inside and outside the region of R38, for `N` = 32 and 128
+  (outside alone only its "ahead" side is shown); it beats the noise level alone narrowly (p =
+  0.016) and not stratum by stratum; two decided cells contradict it; the noise baseline would also
+  have met the limit of H46, which passed at its minimum of three cells "behind" for `N` = 128 (post
+  hoc); against the simulated bit the rule's differences are at most about 1.4 % of the Brier score,
+  and on 12-reading plans the median `|z|` is 0.05 to 0.17 times that against the exact filter. A
+  second reading of the texts corrected wording and one rounding (FINDINGS section 14).
 - `scripts/verify_preregistration.py`: `r40_protocol_setting`, `r40_results_setting` and
   `--chain r40` (design digest recomputed; base settings, strata, levels, session counts, plan
   lengths and the cells of both campaigns); `--chain all` and CI include it.
 - Tests: `tests/test_r40_results.py` (every verdict and stored block re-derived with code written
   again, base settings against the protocol, one cell of S and two filters of one cell of L
-  recomputed from all sessions, provenance from git, chain `r40` with 25 negative controls).
+  recomputed from all sessions -- the latter exactly on Linux and in distribution elsewhere, since
+  the discrete filter merges components equal as floats and its path therefore depends on the last
+  bit of the readings (found by CI on Windows; FINDINGS section 14) -- provenance from git, chain
+  `r40` with 24 fabricated broken histories).
 
 ### Added -- R40 tools: tests with base settings as the unit
 - `paired.py`: `sign_flip_test` / `SignFlipTest` (exact two-sided randomisation test over the

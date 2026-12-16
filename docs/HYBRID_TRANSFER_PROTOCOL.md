@@ -442,24 +442,31 @@ The t-tests on the same cluster values reject in all four as well (their own Hol
 
 **Post hoc** (computed from the results file after the run; no session added):
 
-1. The baseline among decided cells (deviation 2): `N` = 32, right in 44 of the 54 "ahead" and
-   in 18 of the 18 "behind", balanced accuracy 0.907; `N` = 128, 17 of 17 and 3 of 3, 1.0. The
-   noise baseline would have met the limit of H46 as well. H46 does not separate the rule from
-   the baseline; H45 is the registered comparison of the two.
+1. The baseline among decided cells (deviation 2): `N` = 32, right in 44 of the 54 "ahead" and in 18
+   of the 18 "behind", balanced accuracy 0.907 (inside 19 of 24 and 12 of 12, 0.896; outside 25 of
+   30 and 6 of 6, 0.917, above the rule's 0.900 there, though by count 31 of 36 against the rule's
+   34 of 36); `N` = 128, 17 of 17 and 3 of 3, 1.0, in both strata. The noise baseline would have met
+   the limit of H46 as well. H46 does not separate the rule from the baseline, and neither does H42:
+   the same cluster value taken on the baseline's "ahead" side is positive in 20 of 20 base settings
+   (sum +66.97, p = 2 / 2^20). H43 and H45 do: on the baseline's "behind" side it is negative in
+   only 11 of 20 (sum -14.14, p = 0.27), where the rule's is negative in ten of eleven (H43); H45 is
+   the registered comparison of the two.
 2. Where rule and baseline disagree, the rule always says "ahead" and the baseline "behind" (the
    higher levels at which `E_N` stays small). `N` = 32: 33 such cells, 21 with the point
    estimate on the rule's side, ten decided, nine of them as the rule says (not `s17/x11.2`);
    `N` = 128: 25 such cells, 20 on the rule's side, none decided. Cell by cell, H45 rests on
    ten decided cells of `N` = 32.
-3. Thresholds on the decided cells: for `N` = 32 none classifies all 72 (decided "ahead" up to
-   0.586 `N`, "behind" from 0.428 `N`); the best, between 0.425 `N` and 0.427 `N`, gets 71;
-   0.5 `N`, the registered 9/16 `N` and 0.6 `N` get 70. For `N` = 128 any threshold between
+3. Thresholds on the decided cells: for `N` = 32 none classifies all 72 (decided "ahead" up to 0.586
+   `N`, "behind" from 0.4277 `N`); the best, any threshold above 0.4247 `N` up to 0.4277 `N`, gets
+   71; 0.5 `N`, the registered 9/16 `N` and 0.6 `N` get 70. For `N` = 128 any threshold between
    0.257 `N` and 0.653 `N` classifies all 20.
-4. Size: per level, the mean over the twenty base settings of the Brier difference of pair `32`
-   is +6.0e-4, +5.5e-4, +4.8e-4, +1.1e-4, -7.5e-4 and -1.75e-3, that is +1.25 %, +0.99 %,
-   +0.71 %, +0.13 %, -0.71 % and -1.39 % of the mean Brier score of `discrete-32`; for pair
-   `128` between +0.32 % and -0.12 %. Against the simulated bit, the differences the verdicts
-   rest on are about a hundredth of the score.
+4. Size: per level, the mean over the twenty base settings of the Brier difference of pair `32` is
+   +6.0e-4, +5.5e-4, +4.8e-4, +1.1e-4, -7.5e-4 and -1.75e-3, that is +1.25 %, +0.99 %, +0.71 %,
+   +0.13 %, -0.71 % and -1.39 % of the mean Brier score of `discrete-32`; for pair `128` between
+   +0.32 % and -0.12 %; at equal `N` from +4.65 % to +1.96 % (`eq32`) and from +1.26 % to +0.76 %
+   (`eq128`). The differences of the rule's pairs are thus at most about 1.4 % (`N` = 32) and 0.3 %
+   (`N` = 128) of the score. The score against the bit contains the variance of the bit itself,
+   which no filter removes; these shares are not a measure of practical size.
 5. The forecast of H46. On the pilot base settings at a quarter of the sessions 17 and 1 cells
    were decided (`N` = 32 and 128); here 72 and 20. The probability of 0.10 was argued from the
    one pilot cell of `N` = 128 that might cross the Holm limit and did not allow for how many

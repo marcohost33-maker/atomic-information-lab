@@ -30,12 +30,13 @@ import hashlib
 import importlib.util
 import json
 import os
+import platform
 import shutil
 import subprocess
 import sys
 from bisect import bisect_left, bisect_right
 from dataclasses import replace
-from math import erfc, exp, fsum, inf, lgamma, pi, sqrt
+from math import erfc, exp, fsum, inf, lgamma, nextafter, pi, sqrt
 from pathlib import Path
 
 import pytest
@@ -623,9 +624,30 @@ def test_campaign_s_cell_reproduces_from_the_current_code():
         assert fsum(t[pair]) / n == pytest.approx(stored[pair]["t"]["mean"], rel=1e-9, abs=1e-15)
 
 
+# The registered run was on Linux with glibc. There the recomputation below agrees to 1e-9. On other
+# platforms the readings can differ in their last bit (they are drawn by ``NormalDist.inv_cdf``, whose C
+# implementation calls the platform's ``log``), and the discrete filter merges successors whose offset
+# means are equal as floats: components that differ only in readings long past are a few ulps apart,
+# and whether they merge then depends on rounding (``test_the_discrete_filter_merges_by_float_...``).
+# A different merge changes the random truncation that follows, so a session continues as under
+# another draw. On those platforms the cell is reproduced in distribution: within one standard error
+# of its mean.
+EXACT_PLATFORM = sys.platform == "linux" and platform.libc_ver()[0] == "glibc"
+
+
+def _agrees(values, stored, exact, rel=1e-9):
+    n = len(values)
+    mean = fsum(values) / n
+    if exact:
+        return mean == pytest.approx(stored, rel=rel)
+    se = sqrt(fsum((x - mean) ** 2 for x in values) / (n - 1) / n)
+    return abs(mean - stored) <= se
+
+
 def test_campaign_l_filters_with_32_components_reproduce_from_the_current_code():
     """All 1000 registered sessions of one cell of campaign L for ``discrete-32`` and ``optimal-32``
-    (filters 0 and 1: streams ``(seed, 1, base, level, 1000 + k, i)``) and their pair ``eq32``.
+    (filters 0 and 1: streams ``(seed, 1, base, level, 1000 + k, i)``) and their pair ``eq32``;
+    exact on the platform of the run, in distribution elsewhere (see ``EXACT_PLATFORM``).
     The three larger filters are not recomputed here (minutes)."""
     r = _stored()
     index, level = L_CELL
@@ -644,13 +666,39 @@ def test_campaign_l_filters_with_32_components_reproduce_from_the_current_code()
     n = stored["sessions"]
     for kind in ("discrete", "optimal"):
         cell = stored["cells"][f"{kind}-32"]
-        assert fsum(brier[kind]) / n == pytest.approx(cell["brier"], rel=1e-9)
-        assert fsum(ess[kind]) / n == pytest.approx(cell["ess"], rel=1e-9)
+        assert _agrees(brier[kind], cell["brier"], EXACT_PLATFORM), kind
+        assert _agrees(ess[kind], cell["ess"], EXACT_PLATFORM), kind
     d = [a - b for a, b in zip(brier["optimal"], brier["discrete"], strict=True)]
-    mean = fsum(d) / n
-    se = sqrt(fsum((x - mean) ** 2 for x in d) / (n - 1) / n)
     pair = stored["pairs"]["eq32"]["brier"]
-    assert (pair["difference"], pair["std_error"]) == pytest.approx((mean, se), rel=1e-6)
+    assert _agrees(d, pair["difference"], EXACT_PLATFORM, rel=1e-6)
+    if EXACT_PLATFORM:
+        mean = fsum(d) / n
+        se = sqrt(fsum((x - mean) ** 2 for x in d) / (n - 1) / n)
+        assert pair["std_error"] == pytest.approx(se, rel=1e-6)
+
+
+def test_the_discrete_filter_merges_by_float_equality_so_its_path_depends_on_the_last_bit():
+    """Why the cell above is exact only on one platform. One ulp more in every reading leaves every
+    weight within rounding, but it changes which successors are equal as floats and so which merge;
+    the truncation that follows then differs, and so does the session. In session 90 of the cell,
+    successors whose parents' offset means are one ulp apart merge at reading 51 (counted from 0), while three pairs of
+    successors one or two ulps apart stay separate; the gap between two paths shrinks by
+    ``bias_ar * (1 - gain)`` (0.43 here) per target reading. The sampled filters do not merge, and the
+    same nudge leaves their path unchanged."""
+    r = _stored()
+    index, level = L_CELL
+    base = r["setting"]["bases"][index]
+    model, plan = _model(base, level), tuple(base["long_cycle"]) * 20
+    changed = {"discrete": 0, "optimal": 0}
+    for i in range(10):
+        s = simulate_session(model, plan, stream_seed(BASE_SEED, 1, index, level, i))
+        nudged = [nextafter(y, inf) for y in s.readings]
+        for k, kind in enumerate(changed):
+            seed = stream_seed(BASE_SEED, 1, index, level, 1000 + k, i)
+            a = particle_filter(model, plan, s.readings, particles=32, kind=kind, seed=seed).current
+            b = particle_filter(model, plan, nudged, particles=32, kind=kind, seed=seed).current
+            changed[kind] += max(abs(x - y) for x, y in zip(a, b, strict=True)) > 1e-9
+    assert changed["discrete"] >= 5 and changed["optimal"] == 0
 
 
 # ------------------------------------------------------------------ registration chain (from git)
@@ -947,6 +995,11 @@ def test_results_support_the_statements_made_about_them():
     quoted(protocol, "largest `|z|` is 2.40 (`s03/128`, p = 0.016)", "`z` = +0.93, -0.63, +0.20 and +0.85")
     quoted(findings, "largest `|z|` 2.40", "z = +0.93, −0.63, +0.20, +0.85")
     quoted(readme, "largest `|z|` 2.40")
+    per_base = [tests[n][1] for n in tests if not n.startswith("all/")]
+    assert len(per_base) == 80 and len(tests) == 84
+    assert (_sig(min(per_base), 2), _sig(max(per_base), 2)) == (4.0e-5, 8.2e-4)
+    quoted(findings, "80 per base setting and pair, with standard errors of 4.0e-5 to 8.2e-4, and 4 per pair")
+    quoted(readme, "84 tests (80 per base setting and pair, 4 pooled)")
 
     # the four cluster tests
     p = r["predictions"]
@@ -1033,6 +1086,10 @@ def test_results_support_the_statements_made_about_them():
         if n == 32:
             assert max(right(c / 1000) for c in range(1, 1000)) == 71
             assert [right(c / 1000) == 71 for c in (424, 425, 427, 428)] == [False, True, True, False]
+            ahead = max(e for e, d in decided if d == 1 and e < 0.5)
+            behind = min(e for e, d in decided if d == -1)
+            assert (round(ahead, 4), round(behind, 4)) == (0.4247, 0.4277)
+            assert (right(ahead), right(ahead + 1e-12), right(behind), right(behind + 1e-12)) == (70, 71, 71, 70)
             assert (right(0.5), right(9 / 16), right(0.6)) == (70, 70, 70)
         else:
             full = [c for c in range(1, 1000) if right(c / 1000) == 20]
@@ -1074,7 +1131,50 @@ def test_results_support_the_statements_made_about_them():
         assert summary == {32: (33, 21, 10, 9), 128: (25, 20, 0, 0)}[n]
     assert round((44 / 54 + 1.0) / 2, 3) == 0.907
     quoted(protocol, 'right in 44 of the 54 "ahead" and in 18 of the 18 "behind", balanced accuracy 0.907')
-    quoted(findings, "0.907 (`N` = 32; 44 of 54 and 18 of 18)")
+    quoted(findings, "0.907 (`N` = 32; 44 of 54 and 18 of 18; inside 0.896, outside 0.917")
+    for text in (protocol, findings):
+        quoted(text, "any threshold above 0.4247 `N` up to 0.4277 `N`, gets 71")
+    by_stratum = {}
+    for name, members in (("inside", INSIDE), ("outside", [b for b in BASES if b not in INSIDE])):
+        dec = [table[k] for k in keys if k[0] in members and table[k]["decided_32"]]
+        for who in ("baseline", "rule"):
+            got = [
+                (
+                    sum(row[f"{who}_32"] == s for row in dec if row["decided_32"] == s),
+                    sum(row["decided_32"] == s for row in dec),
+                )
+                for s in (1, -1)
+            ]
+            by_stratum[name, who] = (got, round((got[0][0] / got[0][1] + got[1][0] / got[1][1]) / 2, 3))
+    assert by_stratum == {
+        ("inside", "baseline"): ([(19, 24), (12, 12)], 0.896),
+        ("inside", "rule"): ([(24, 24), (12, 12)], 1.0),
+        ("outside", "baseline"): ([(25, 30), (6, 6)], 0.917),
+        ("outside", "rule"): ([(29, 30), (5, 6)], 0.9),
+    }
+    quoted(
+        protocol,
+        "inside 19 of 24 and 12 of 12, 0.896; outside 25 of 30 and 6 of 6, 0.917, above the rule's 0.900 "
+        "there, though by count 31 of 36 against the rule's 34 of 36",
+    )
+    own = {}
+    for side in (1, -1):
+        values = []
+        for b in BASES:
+            zs = [
+                table[b, lv][f"z_{pair}"]
+                for lv in range(len(LEVELS))
+                for pair, n in RULE.items()
+                if table[b, lv][f"baseline_{n}"] == side
+            ]
+            if zs:
+                values.append(fsum(zs) / len(zs))
+        own[side] = (len(values), sum(v > 0 for v in values), round(fsum(values), 2), _sign_flip_p(values))
+    assert own[1][:3] == (20, 20, 66.97) and own[1][3] == pytest.approx(2 / 2**20)
+    assert own[-1][:3] == (20, 9, -14.14) and round(own[-1][3], 2) == 0.27
+    quoted(protocol, "(sum +66.97, p = 2 / 2^20)", "negative in only 11 of 20 (sum -14.14, p = 0.27)")
+    quoted(findings, "sum +66.97", "negative in only 11 of 20 (sum −14.14, p = 0.27)")
+    quoted(readme, "p = 0.27")
 
     # described cluster tests, rank correlations, near the threshold
     rep = r["reported"]["cluster_tests"]
@@ -1099,6 +1199,9 @@ def test_results_support_the_statements_made_about_them():
     quoted(protocol, "rule over baseline 6, p = 0.063", "`behind` 3, p = 0.25", "rule over baseline 8, p = 0.20")
     rho = r["reported"]["rank_correlation"]
     assert (round(rho["32"], 3), round(rho["128"], 3)) == (-0.764, -0.615)
+    assert (round(rho["32"], 2), round(rho["128"], 2)) == (-0.76, -0.61)
+    quoted(protocol, "-0.764 (`N` = 32) and -0.615 (`N` = 128)")
+    quoted(findings, "Spearman between `E_N / N` and `z`: −0.76 and −0.61")
     near = r["reported"]["near_threshold"]
     assert near == {
         "32": ["s04/x11.2", "s05/x2.8", "s07/x2.8", "s12/x2.8", "s16/x5.6"],
@@ -1132,6 +1235,8 @@ def test_results_support_the_statements_made_about_them():
     for pair, n, printed in (
         ("32", 32, ([6.0e-4, 5.5e-4, 4.8e-4, 1.1e-4, -7.5e-4, -1.75e-3], [1.25, 0.99, 0.71, 0.13, -0.71, -1.39])),
         ("128", 128, (None, [0.32, None, None, None, None, -0.12])),
+        ("eq32", 32, (None, [4.65, None, None, None, None, 1.96])),
+        ("eq128", 128, (None, [1.26, None, None, None, None, 0.76])),
     ):
         diff = [fsum(grid[b, lv]["pairs"][pair]["brier"]["difference"] for b in BASES) / 20 for lv in range(6)]
         rel = [
@@ -1145,9 +1250,18 @@ def test_results_support_the_statements_made_about_them():
         assert [round(x, 2) for x, want in zip(rel, printed[1], strict=True) if want is not None] == [
             w for w in printed[1] if w is not None
         ]
-        if n == 128:
+        if pair != "32":
             assert max(rel) == rel[0] and min(rel) == rel[-1]
+        if pair in RULE:
+            assert max(abs(x) for x in rel) < {"32": 1.4, "128": 0.33}[pair]
     quoted(protocol, "+1.25 %, +0.99 %, +0.71 %, +0.13 %, -0.71 % and -1.39 %", "between +0.32 % and -0.12 %")
+    quoted(protocol, "from +4.65 % to +1.96 % (`eq32`) and from +1.26 % to +0.76 % (`eq128`)")
+    quoted(findings, "from +4.65 % to +1.96 % (`eq32`) and from +1.26 % to +0.76 % (`eq128`)")
+    corrected = findings.split("**Second reading, of the texts")[0]  # the record of the correction quotes it
+    for text in (protocol, corrected, readme):
+        assert "a hundredth" not in text
+        quoted(text, "1.4 %")
+    quoted(readme, "at equal `N` 0.8 % to 4.7 %")
 
     # undecided cells, the pilot comparison, CPU
     assert [sum(table[k][f"decided_{pair}"] == 0 for k in keys) for pair in RULE] == [48, 100]
@@ -1158,3 +1272,11 @@ def test_results_support_the_statements_made_about_them():
     assert (round(cpu["L"] / 60), round(cpu["S"] / 60), round((cpu["L"] + cpu["S"]) / 60)) == (175, 18, 193)
     quoted(protocol, "193 CPU-minutes by the runner's count (L 175, S 18)")
     quoted(findings, "193 CPU-minutes", "17 (`N` = 32) and 1 (`N` = 128)", "72 and 20 were")
+    assert len(LEVELS) == 6 and all(b == 2 * a for a, b in zip(LEVELS, LEVELS[1:], strict=False))
+    quoted(readme, "six noise factors from 0.35 to 11.2 (five doublings)")
+    broken = [name for name, check in CONTROLS.items() if check is not None]
+    assert len(broken) == 24 and len(CONTROLS) == 25
+    quoted(
+        _flat("README.md", "* **Transfer test of the hybrid line**"),
+        "the chain `r40` with 24 fabricated broken histories",
+    )

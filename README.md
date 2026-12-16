@@ -839,70 +839,75 @@ Spearman 1904, doi:10.2307/1412159).
 ### The self-diagnosis rule on new ground, scored against the bit (R40, pre-registered)
 
 R39 confirmed a rule that the discrete filter can apply to itself: `discrete-N` is ahead of the
-sampled filter with four times the particles exactly if its effective number of components `E_N`
-is below 9/16 of `N`. The thresholds had been fitted on the settings of R38, the new settings
-came from the same region, and every score was taken against a reference filter. R40 carries
-the rule over *unchanged* to new ground and removes the reference: twenty new base settings,
-ten of them from a wider box outside the region of R38; `N` = 32 and 128 instead of 16 and 64;
-every Brier score against the simulated bit; and the base setting, not the cell, as the unit of
-inference. **Six of six predictions were confirmed, with the positive control passed.** Outside
-the region, though, the rule's "behind" side and its advantage over the noise level alone are
-not shown on their own, and two decided cells contradict the rule.
+sampled filter with four times the particles exactly if its effective number of components `E_N` is
+below 9/16 of `N`. The thresholds had been fitted on the settings of R38, the new settings came from
+the same region, and the rule's verdicts were taken against a reference filter. R40 carries the rule
+over *unchanged* to new ground and removes the reference: twenty new base settings, ten of them from
+a wider box outside the region of R38; `N` = 32 and 128 instead of 16 and 64; every Brier score
+against the simulated bit; and the base setting, not the cell, as the unit of inference. **Six of
+six predictions were confirmed, with the positive control passed.** Outside the region, though, the
+rule's "behind" side and its advantage over the noise level alone are not shown on their own, and
+two decided cells contradict the rule.
 
 **Design** (`docs/HYBRID_TRANSFER_PROTOCOL.md`, committed in `73b049b` before the run; results
 `docs/HYBRID_TRANSFER_RESULTS.json`; seed 4020261215; chain `r40` checked from git). Twenty base
-settings, ten by the drawing rule of R38 ("inside") and ten from a box with rates between a
-ninth and nine times their defaults, at least two of five parameters outside R38's ranges
-("outside"); each at the noise factors 0.35 to 11.2 in six doublings: 120 cells. Campaign L:
-1000 sessions of 100 readings per cell with `discrete-32`, `optimal-32`, `optimal-128`,
-`discrete-128` and `optimal-512`, Brier score against the simulated bit. Per base setting the
-`z` of its cells are averaged on the side the rule names ("ahead", "behind"), for equal `N`
-("equal"), and where the rule and a noise-only baseline disagree; four exact sign-flip tests
-over the base settings (Holm). Campaign S: 500 sessions of 12 readings per cell with the exact
-filter as well, a positive control that voids every verdict if scoring against the bit is not
-unbiased where it can be checked.
+settings, ten by the drawing rule of R38 ("inside") and ten from a box with rates between a ninth
+and nine times their defaults, at least two of five parameters outside R38's ranges ("outside");
+each at six noise factors from 0.35 to 11.2 (five doublings): 120 cells. Campaign L: 1000 sessions
+of 100 readings per cell with `discrete-32`, `optimal-32`, `optimal-128`, `discrete-128` and
+`optimal-512`, Brier score against the simulated bit. Per base setting the `z` of its cells are
+averaged on the side the rule names ("ahead", "behind"), for equal `N` ("equal"), and where the rule
+and a noise-only baseline disagree; four exact sign-flip tests over the base settings (Holm).
+Campaign S: 500 sessions of 12 readings per cell with the exact filter as well, a positive control
+that voids every verdict if scoring against the bit is not unbiased where it can be checked.
 
-**What was seen before, and what the forecasts were worth.** No filter had run on the twenty
-base settings. The rules were written before any figure of the design existed; the stated
-probabilities were set after an exploration with the draft runner on twenty pilot base settings
-at a quarter of the sessions (`docs/HYBRID_TRANSFER_EXPLORATION.json`), where H46 failed. They
-expected 4.5 confirmations; their Brier score is 0.150 (a constant 0.5 scores 0.25, exactly right
-probabilities would expect 0.100), most of it from H46, stated at 0.10 and confirmed.
+**What was seen before, and what the forecasts were worth.** No filter had run on the twenty base
+settings. The rules were written before any Brier score, difference or verdict of the design was
+computed (a scan of `E_N / N` alone on pilot settings set the number of base settings and the
+pooling over `N`); the stated probabilities were set after an exploration with the draft runner on
+twenty pilot base settings at a quarter of the sessions (`docs/HYBRID_TRANSFER_EXPLORATION.json`),
+where H46 failed. They expected 4.5 confirmations; their Brier score is 0.150 (a constant 0.5 scores
+0.25, exactly right probabilities would expect 0.100), most of it from H46, stated at 0.10 and
+confirmed.
 
-* **Both sides of the rule, and equal `N`** (H42–H44, H47; N-76). Where the rule says "ahead",
-  the discrete filter is ahead in all 20 base settings (exact p = 2 / 2^20); where it says
-  "behind", the sampled filter is ahead in ten of the eleven base settings that have such cells
-  (p = 0.0029); at equal `N` the discrete filter is ahead in all 20. Cell by cell, of 120, the
-  pair for `N` = 32 is decided "ahead" in 54 and "behind" in 18, the pair for `N` = 128 in 17
-  and 3; at equal `N` the discrete filter is decided ahead in 111 and 108 cells and behind in
-  one. No (cell, N) with `E_N` at most a quarter of `N` is decided "behind" (148 of 240 lie
-  there). In size the differences are about a hundredth of the Brier score.
+* **Both sides of the rule, and equal `N`** (H42–H44, H47; N-76). Where the rule says "ahead", the
+  discrete filter is ahead in all 20 base settings (exact p = 2 / 2^20); where it says "behind", the
+  sampled filter is ahead in ten of the eleven base settings that have such cells (p = 0.0029); at
+  equal `N` the discrete filter is ahead in all 20. Cell by cell, of 120, the pair for `N` = 32 is
+  decided "ahead" in 54 and "behind" in 18, the pair for `N` = 128 in 17 and 3; at equal `N` the
+  discrete filter is decided ahead in 111 and 108 cells and behind in one. No (cell, N) with `E_N`
+  at most a quarter of `N` is decided "behind" (148 of 240 lie there). In size the differences are
+  small: for the rule's pairs at most about 1.4 % (`N` = 32) and 0.3 % (`N` = 128) of the Brier
+  score against the bit, at equal `N` 0.8 % to 4.7 % -- where the discrete filter took about 2.6
+  times as long.
 * **Better than the noise level alone -- narrowly** (H45, H46; N-77). Where the rule and the
-  baseline "noise factor below `sqrt(N / 8)`" disagree, the rule is right more often: 14 base
-  settings contribute, ten positive, p = 0.016 (Holm limit 0.05). Stratum by stratum this is not
-  significant (inside p = 0.063, outside p = 0.20), and outside only three base settings reach
-  the "behind" side at all. Among decided cells the rule's balanced accuracy is 0.963 (`N` = 32)
-  and 1.0 (`N` = 128, at the minimum of three cells "behind") -- but, computed after the run, the
-  baseline's is 0.907 and 1.0, so H46 does not separate the two. Two decided cells contradict
-  the rule, both outside: `s12/x2.8` (`E_32` at 0.586 `N`, decided "ahead") and `s17/x11.2`
-  (0.428 `N`, decided "behind"); for `N` = 32 no threshold classifies all 72 decided cells.
-* **The bit as the yardstick** (control; N-78). On the 12-reading plans the Brier difference
-  against the bit agrees with that against the exact filter in every base setting and pair (84
-  tests, none rejected, largest `|z|` 2.40): the scoring is unbiased where it can be checked, so
-  no verdict of R40 depends on a reference filter (the concern of the cross-family review of
-  R39). The price is power: against the bit `|z|` is 0.05 to 0.17 times that against the exact
-  filter, which is why 48 and 100 of the 120 cells stay undecided for `N` = 32 and 128 and the
-  verdicts are taken per base setting.
+  baseline "noise factor below `sqrt(N / 8)`" disagree, the rule is right more often or by more: 14
+  base settings contribute, ten positive, p = 0.016 (Holm limit 0.05). Stratum by stratum this is
+  not significant (inside p = 0.063, outside p = 0.20), and outside only three base settings reach
+  the "behind" side at all. Among decided cells the rule's balanced accuracy is 0.963 (`N` = 32) and
+  1.0 (`N` = 128, at the minimum of three cells "behind") -- but, computed after the run, the
+  baseline's is 0.907 and 1.0, so H46 does not separate the two, nor does H42; H43 and H45 do (on
+  its "behind" side the baseline fails the test of H43, p = 0.27). Two decided cells contradict the
+  rule, both outside: `s12/x2.8` (`E_32` at 0.586 `N`, decided "ahead") and `s17/x11.2` (0.428 `N`,
+  decided "behind"); for `N` = 32 no threshold classifies all 72 decided cells.
+* **The bit as the yardstick** (control; N-78). On the 12-reading plans the Brier difference against
+  the bit agrees with that against the exact filter: 84 tests (80 per base setting and pair, 4
+  pooled), none rejected, largest `|z|` 2.40 -- no bias was detected where it can be checked. By
+  design no verdict of R40 depends on a reference filter (the concern of the cross-family review of
+  R39). The price is power: on those plans the median ratio of `|z|` against the bit to `|z|`
+  against the exact filter is 0.05 to 0.17 per pair; a loss of this order is why the verdicts are
+  taken per base setting and one reason why 48 and 100 of the 120 cells stay undecided for `N` = 32
+  and 128.
 
 **What follows for use.** The rule of R39 -- average `trace.ess` over the readings and compare it
-with 9/16 of `N` -- held for `N` = 32 and 128 and, pooled, on settings outside the region it was
-fitted in. It is a rule of thumb with exceptions, not a boundary; it beat the noise level alone
-by a small margin; the differences it decides are a hundredth of the Brier score against the
-bit; and the sampled filter with four times the particles took 1.3 to 1.5 times as long. New in
-the package: `sign_flip_test` (exact two-sided randomisation test over cluster values; Fisher
-1935, *The Design of Experiments*, section 21), `cluster_t_test` (t-test over cluster values with
-`k - 1` degrees of freedom; Ibragimov & Mueller 2010, doi:10.1198/jbes.2009.08046) and
-`student_t_two_sided`.
+with 9/16 of `N` -- held for `N` = 32 and 128, pooled over base settings inside and outside the
+region it was fitted in (outside alone, only its "ahead" side is shown). It is a rule of thumb with
+exceptions, not a boundary; it beat the noise level alone by a small margin; the differences it
+decides are at most about 1.4 % of the Brier score against the bit; and the sampled filter with four
+times the particles took 1.3 to 1.5 times as long. New in the package: `sign_flip_test` (exact
+two-sided randomisation test over cluster values; Fisher 1935, *The Design of Experiments*, section
+21), `cluster_t_test` (t-test over cluster values with `k - 1` degrees of freedom; Ibragimov &
+Mueller 2010, doi:10.1198/jbes.2009.08046) and `student_t_two_sided`.
 
 ## How it is verified
 
@@ -1006,17 +1011,18 @@ the package: `sign_flip_test` (exact two-sided randomisation test over cluster v
   enumeration of all sign patterns written separately, with its level checked exactly;
   `student_t_two_sided` against closed forms, critical values and a numerical integration of the
   density; `cluster_t_test` against a direct computation; the design sampler against the rule
-  written out again and the protocol's table; the decision rules on fabricated figures (a
-  crossing refutes the predictions it touches and no other; a failed control voids all); the scoring
-  identity by simulation; the runner against its draft (only the stated probabilities differ);
-  the quoted exploration figures against the committed file. The registered
-  results are checked five ways: every verdict and every stored block re-derived from the cell
-  figures with code written again (own Holm, own exact sign-flip test by meeting in the middle,
-  own t tail by numerical integration, own pooling for the control), the base settings against
-  the table and the digest of the protocol, one cell of campaign S recomputed from all 500
-  sessions with all six filters and the two filters with 32 components of one cell of campaign
-  L from all 1000 sessions, provenance from git, and the chain `r40` with 25 fabricated broken
-  histories as negative controls. Mutants M90–M95.
+  written out again and the protocol's table; the decision rules on fabricated figures (a crossing
+  refutes the predictions it touches and no other; a failed control voids all); the scoring identity
+  by simulation; the runner against its draft (only the stated probabilities differ); the quoted
+  exploration figures against the committed file. The registered results are checked five ways:
+  every verdict and every stored block re-derived from the cell figures with code written again (own
+  Holm, own exact sign-flip test by meeting in the middle, own t tail by numerical integration, own
+  pooling for the control), the base settings against the table and the digest of the protocol, one
+  cell of campaign S recomputed from all 500 sessions with all six filters and the two filters with
+  32 components of one cell of campaign L from all 1000 sessions (exactly on Linux, the platform of
+  the run; within one standard error elsewhere, because the discrete filter merges components that
+  are equal as floats, so its path depends on the last bit of the readings), provenance from git,
+  and the chain `r40` with 24 fabricated broken histories as negative controls. Mutants M90–M95.
 * Mutation probes: each guard was removed in turn and the corresponding test
   was required to fail (15/15).
 
@@ -1076,18 +1082,17 @@ Run the tests: `python -m pip install pytest && python -m pytest`.
   The full reproduction of the discrete tables takes about 10 s (one Windows laptop,
   Python 3.12); the whole test suite about six minutes (Linux, Python 3.13, 2026-12-07).
 * Discrete core: binary observations, static model index, one bit, planning over at most five
-  readings. The Gaussian line plans open loop. The hybrid line *filters* long sequences
-  (tested up to 2000 readings) but does not plan and does not estimate parameters; its particle
-  figures are Monte Carlo estimates with intervals over sessions, not exact values, and its
-  reference on long sequences is itself a particle filter: checked against a second filter
-  family for the current bit (R38, twelve settings), not reliable for the written bit.
-  Statements about a parameter region rest on twelve drawn settings (R38) and eight more at
-  five noise levels (R39), not on the region; the rule of thumb of R39 was fitted on the former.
-  R40 carries it to twenty further base settings, ten outside that region, and to `N` = 32 and
-  128, scored against the simulated bit: confirmed pooled over base settings, with two
-  exceptions among decided cells and differences of about a hundredth of the Brier score.
-  Retention limits (`solve_retention`) cover one limit on the stored bit; no limits on energy
-  or step counts.
+  readings. The Gaussian line plans open loop. The hybrid line *filters* long sequences (tested up
+  to 2000 readings) but does not plan and does not estimate parameters; its particle figures are
+  Monte Carlo estimates with intervals over sessions, not exact values, and its reference on long
+  sequences is itself a particle filter: checked against a second filter family for the current bit
+  (R38, twelve settings), not reliable for the written bit. Statements about a parameter region rest
+  on twelve drawn settings (R38) and eight more at five noise levels (R39), not on the region; the
+  rule of thumb of R39 was fitted on the former. R40 carries it to twenty further base settings, ten
+  outside that region, and to `N` = 32 and 128, scored against the simulated bit: confirmed pooled
+  over base settings, with two exceptions among decided cells and differences of at most about 1.4 %
+  of the Brier score. Retention limits (`solve_retention`) cover one limit on the stored bit; no
+  limits on energy or step counts.
 * Rates and back-action large enough to overflow floating point are rejected
   (`ValueError`), never silently clipped.
 * Beliefs and hypothesis weights you pass in must sum to one within `1e-12`;
