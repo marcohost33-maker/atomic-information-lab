@@ -60,6 +60,7 @@ PAIRED = "tests/test_r37_paired.py"
 RATIO = "tests/test_r38_ratio.py"
 TOOLS = "tests/test_r39_tools.py"
 ESS = "tests/test_r39_ess.py"
+CLUSTER = "tests/test_r40_tools.py"
 
 # id: (file, old, new, what it breaks, {suite: expected verdict})
 MUTANTS = {
@@ -699,6 +700,49 @@ MUTANTS = {
         "(the R37 suite does not see it)",
         {ESS: "relation", HYBRID: "survives"},
     ),
+    "M90_sign_flip_strict_exceedance": (
+        PAIRED_FILE,
+        "    hits = sum(abs(v) >= target - tolerance for v in sums)",
+        "    hits = sum(abs(v) > target for v in sums)",
+        "the sign-flip test counts only patterns strictly beyond the observed sum: the observed "
+        "pattern and its mirror drop out, and the p-value can reach zero",
+        {CLUSTER: "relation"},
+    ),
+    "M91_sign_flip_one_sided": (
+        PAIRED_FILE,
+        "    hits = sum(abs(v) >= target - tolerance for v in sums)",
+        "    hits = sum(v >= target - tolerance for v in sums)",
+        "the sign-flip test counts one tail of the pattern sums as its two-sided p-value",
+        {CLUSTER: "relation"},
+    ),
+    "M92_sign_flip_no_rounding_tolerance": (
+        PAIRED_FILE,
+        "    tolerance = 1e-12 * fsum(nonzero)",
+        "    tolerance = 0.0",
+        "pattern sums that equal the observed sum up to rounding are not counted as reached",
+        {CLUSTER: "relation"},
+    ),
+    "M93_cluster_t_k_degrees_of_freedom": (
+        PAIRED_FILE,
+        "    return ClusterT(k, mean, se, t, k - 1, student_t_two_sided(t, k - 1))",
+        "    return ClusterT(k, mean, se, t, k - 1, student_t_two_sided(t, k))",
+        "the cluster t-test takes its p-value from k instead of k - 1 degrees of freedom",
+        {CLUSTER: "relation"},
+    ),
+    "M94_cluster_t_population_spread": (
+        PAIRED_FILE,
+        "    se = sqrt(fsum((x - mean) ** 2 for x in xs) / (k - 1) / k)",
+        "    se = sqrt(fsum((x - mean) ** 2 for x in xs) / k / k)",
+        "the cluster t-test divides the squared deviations by k instead of k - 1",
+        {CLUSTER: "relation"},
+    ),
+    "M95_student_tail_beta_arguments_swapped": (
+        PAIRED_FILE,
+        "    return min(1.0, _regularized_beta(df / 2.0, 0.5, df / (df + t * t)))",
+        "    return min(1.0, _regularized_beta(0.5, df / 2.0, df / (df + t * t)))",
+        "the Student tail evaluates I_x(1/2, df/2) instead of I_x(df/2, 1/2)",
+        {CLUSTER: "relation"},
+    ),
 }
 # Rough wall time of one run of each suite in seconds (Linux, Python 3.13, measured 2026-11-30).
 # Only used to balance shards; a wrong figure costs balance, never coverage. A suite missing here
@@ -721,6 +765,7 @@ SUITE_COST = {
     RATIO: 0.8,
     TOOLS: 0.3,
     ESS: 0.3,
+    CLUSTER: 1.2,
 }
 
 

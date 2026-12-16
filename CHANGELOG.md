@@ -5,6 +5,50 @@ Changelog; versioning: SemVer.
 
 ## [Unreleased]
 
+### Added -- R40: transfer test of the self-diagnosis rule (twenty new base settings, scored against the simulated bit)
+- Pre-registered run: `docs/HYBRID_TRANSFER_PROTOCOL.md`, `scripts/hybrid_transfer.py`,
+  `tests/test_r40_runner.py` and the exploration on pilot base settings
+  (`scripts/hybrid_transfer_explore.py`, `docs/HYBRID_TRANSFER_EXPLORATION.json`). Rules,
+  thresholds, base settings and session counts were fixed in a draft (`c70889e`) before the
+  exploration; only the stated probabilities were set after it. Twenty new base settings (ten
+  inside the region of R38, ten outside), six noise levels, filters with 32 and 128 components,
+  every filter scored against the simulated bit (no reference filter), the thresholds of R38/R39
+  unchanged; H42-H45 are exact sign-flip tests over base settings (Holm), H46-H47 count cells;
+  campaign S is a positive control of the scoring that voids every verdict if it fails.
+  `--replay-r39` reproduces stored Brier scores of R39 bit for bit.
+- Results `docs/HYBRID_TRANSFER_RESULTS.json`, from one run at the registration commit `73b049b` in
+  a clean worktree, committed alone in `7a0dbc3`. Positive control passed (84 tests, largest `|z|`
+  2.40); H42-H47 all confirmed (stated probabilities expected 4.5; Brier score 0.150, most of it
+  from H46, stated at 0.10). Outcome, deviations of the reporting (found by an independent reading
+  before any figure of the run existed) and post hoc figures below the frozen part of the protocol.
+- Findings N-75 to N-79 (FINDINGS section 14; "Not checked" is now section 15): the rule of R39
+  transfers pooled over base settings inside and outside the region of R38, for `N` = 32 and 128
+  (outside alone only its "ahead" side is shown); it beats the noise level alone narrowly (p =
+  0.016) and not stratum by stratum; two decided cells contradict it; the noise baseline would also
+  have met the limit of H46, which passed at its minimum of three cells "behind" for `N` = 128 (post
+  hoc); against the simulated bit the rule's differences are at most about 1.4 % of the Brier score,
+  and on 12-reading plans the median `|z|` is 0.05 to 0.17 times that against the exact filter. A
+  second reading of the texts corrected wording and one rounding (FINDINGS section 14).
+- `scripts/verify_preregistration.py`: `r40_protocol_setting`, `r40_results_setting` and
+  `--chain r40` (design digest recomputed; base settings, strata, levels, session counts, plan
+  lengths and the cells of both campaigns); `--chain all` and CI include it.
+- Tests: `tests/test_r40_results.py` (every verdict and stored block re-derived with code written
+  again, base settings against the protocol, one cell of S and two filters of one cell of L
+  recomputed from all sessions -- the latter exactly on Linux and in distribution elsewhere, since
+  the discrete filter merges components equal as floats and its path therefore depends on the last
+  bit of the readings (found by CI on Windows; FINDINGS section 14) -- provenance from git, chain
+  `r40` with 24 fabricated broken histories).
+
+### Added -- R40 tools: tests with base settings as the unit
+- `paired.py`: `sign_flip_test` / `SignFlipTest` (exact two-sided randomisation test over the
+  `2**k` sign patterns of up to 20 cluster values, Fisher 1935), `cluster_t_test` / `ClusterT`
+  (t-test on cluster values with `k - 1` degrees of freedom, Ibragimov & Mueller 2010) and
+  `student_t_two_sided` (Student tail from the regularised incomplete beta function);
+  `MAX_SIGN_FLIP_CLUSTERS`; public exports.
+- Tests: `tests/test_r40_tools.py` (brute-force enumeration with exact fractions, exact level,
+  invariances, the Student tail against closed forms, numerical integration and tabulated
+  critical values); mutants M90-M95 (95 in total).
+
 ### Added -- R39: noise ladder for the hybrid line (eight new settings, five noise levels)
 - `paired.py`: `sign_test` / `SignTest` (exact two-sided binomial sign test over sessions, ties
   dropped) and `spearman` (rank correlation with average ranks); public exports.

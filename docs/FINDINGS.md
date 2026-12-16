@@ -608,6 +608,13 @@ What follows for the next run is collected, unregistered, in `docs/R40_DESIGN_NO
 verdict of R39 changes. The automated review of the pull request, if one runs, covers the diff
 only.
 
+**Automated review and merge (2026-12-11 and 2026-12-14).** The Codex review bot reviewed pull
+request #13 at `c117b2f` when it was marked ready: code review completed, no findings (its state
+block: `has_any_findings` false); no security review was run. Like the reviews of #11 and #12 it
+covers the diff, not the statistics. The pull request was merged with a merge commit (`264d2cc`);
+the registration `1a5b211` and the results `b671815` are ancestors of `main`, the chains of all
+six rounds pass there, and CI on `264d2cc` passed 8 of 8 jobs.
+
 Mutants M85–M87 (`paired.py`: `sign_test` with the one-sided tail as its p-value, with tied
 sessions kept in the binomial count; `spearman` with the lowest instead of the average rank for
 tied values) and M88–M89 (`hybrid.py`: the effective number of components of the discrete
@@ -621,7 +628,172 @@ candidate; the bootstrap proposal (not run in this round); the written bit (not 
 round); an exact or cross-family reference on long plans beyond the forty sessions of H39;
 planning and parameter estimation in the hybrid model; any instrument.
 
-## 14. Not checked
+## 14. R40 transfer test of the hybrid line's self-diagnosis rule: twenty new base settings, two new N, scored against the simulated bit (2026-12-15, same-family)
+
+Protocol `docs/HYBRID_TRANSFER_PROTOCOL.md`, runner `scripts/hybrid_transfer.py` with its tests
+and the exploration on twenty pilot base settings (`docs/HYBRID_TRANSFER_EXPLORATION.json`) were
+committed together in `73b049b`; the draft with every rule (`c70889e`) and the runner tests
+(`a53fe1f`) precede it, and the cluster-level tests the rules use were added to `paired.py`
+before both (`6878e16`: `sign_flip_test`, `cluster_t_test`, mutants M90–M95). No filter had run
+on any of the twenty registered base settings. The registered run happened at `73b049b` itself
+in a clean worktree (48 minutes on four cores, 193 CPU-minutes); the results file was committed
+alone in `7a0dbc3`, the direct child of the registration (`verify_preregistration.py --chain
+r40`: C1–C5 pass, nothing else differs between the two commits). External time anchor (GitHub
+activity log of the branch): the registration was pushed at 2026-12-15T22:54:12Z, the run
+started at 22:54:18Z and ended at 23:42:35Z, the results were pushed at 23:42:49Z. As before, no
+log can show that no figure of the registered seed was seen before the rules were written; the
+protocol lists what was seen instead.
+
+**What this registration is worth.** R40 was built from the design notes after R39
+(`docs/R40_DESIGN_NOTES.md`) and answers three of their points. (1) The rule of R39 (`discrete-N`
+ahead of `optimal-4N` exactly if `E_N < 9 N / 16`) and its zone (`E_N <= N / 4`) are carried over
+*unchanged* to new ground: `N` = 32 and 128 instead of 16 and 64, and half of the base settings from
+a wider box outside the region of R38 (at least two of five parameters outside; inside and outside
+are reported separately). (2) Nothing is scored against a reference filter: every Brier score is
+taken against the simulated bit, which removes the shared-reference problem of NR-01 by
+construction, at a price in power the protocol measured beforehand. (3) The unit of inference is the
+base setting, not the cell: four cluster tests with an exact sign-flip p-value over the twenty base
+settings, one Holm family, and the noise level alone as a baseline that the rule has to beat (H45).
+A positive control on short plans, where the exact filter runs, checks that the scoring against the
+bit is unbiased, and voids every verdict if it is not. The rules were fixed before any Brier score,
+difference or verdict of the design was computed (a scan of `E_N / N` alone on pilot base settings
+set the number of base settings and the pooling over `N`; protocol, *What was seen*, items 2 and 3);
+the stated probabilities after an exploration on pilot base settings. All six predictions were
+confirmed, with the control passed. The stated probabilities expected 4.5 confirmations; their Brier
+score is 0.150 (a constant 0.5 scores 0.25, exactly right probabilities would expect 0.100), 0.135
+of it from H46, stated at 0.10.
+
+| ID | Finding | Verdict | Evidence |
+|---|---|---|---|
+| N-75 | Scored against the simulated bit, the self-diagnosis rule of R39 transfers, pooled over twenty new base settings (ten of them outside the region it was fitted in), to `N` = 32 and 128, with the base setting as the unit: six predictions, six confirmed. Outside the region on its own, only the rule's "ahead" side, equal `N` and the zone are shown (N-77; self-critique 1). Design: twenty base settings from a seed fixed with the rules (ten by the drawing rule of R38, ten from a wider box with at least two of the five parameters outside R38's ranges; even indices with reference readings; digest in the frozen protocol, recomputed by the verifier), each at the noise factors 0.35, 0.7, 1.4, 2.8, 5.6 and 11.2: 120 cells. Campaign L: 1000 sessions of 100 readings per cell, `discrete-32`, `optimal-32`, `optimal-128`, `discrete-128`, `optimal-512`, Brier score against the bit. Campaign S: 500 sessions of 12 readings per cell with the exact filter as well. | 6 CONFIRMED, 0 REFUTED | `docs/HYBRID_TRANSFER_RESULTS.json`; chain `r40`; the test re-derives every verdict and every stored block from the cell figures with code written again (own Holm, own exact sign-flip test by meeting in the middle, own t tail by numerical integration), compares the stored base settings with the protocol's table, and recomputes one cell of campaign S in full and the two filters with 32 components of one cell of campaign L over all 1000 sessions |
+| N-76 | Where the rule says "ahead", the discrete filter is ahead; where it says "behind", the sampled filter with four times the particles is; with equal numbers of components the discrete filter is ahead. Cluster values (mean `z` per base setting): `ahead` positive in 20 of 20 base settings (sum +56.1, p = 2 / 2^20; H42), `behind` negative in ten of the eleven base settings that have such cells (sum −36.6, p = 0.0029; H43), `equal` positive in 20 of 20 (sum +136.3, p = 2 / 2^20; H44); the t-tests agree. Cell by cell (Holm over 120 cells per pair) the pair `32` is decided "ahead" / "behind" / not in 17/0/3, 15/0/5, 12/0/8, 7/1/12, 3/7/10 and 0/10/10 cells from level 0.35 to 11.2, the pair `128` in 4/0/16, 5/0/15, 6/0/14, 2/0/18, 0/0/20 and 0/3/17. At equal `N` the discrete filter is decided ahead in 111 (`eq32`) and 108 (`eq128`) of 120 cells and behind in one (`s16/x11.2`, z = −2.86). The zone holds: 148 of the 240 (cell, N) have `E_N <= N / 4`, none is decided "behind", 64 are decided "ahead" (H47). The differences are small in size: the mean Brier difference of pair `32` over the base settings runs from +1.25 % of the score at level 0.35 to −1.39 % at level 11.2, that of pair `128` from +0.32 % to −0.12 %, and at equal `N` (where the discrete filter took about 2.6 times as long as the sampled one) from +4.65 % to +1.96 % (`eq32`) and from +1.26 % to +0.76 % (`eq128`), each as a share of the mean Brier score of the discrete filter (post hoc). | H42, H43, H44, H47 CONFIRMED; sizes post hoc | campaign L, `clusters`, `diagnostic` |
+| N-77 | The rule beats the noise baseline, but narrowly and not stratum by stratum, and it is not without exception. Where the two disagree, the rule always says "ahead" at a level where the baseline (noise factor below `sqrt(N / 8)`) says "behind"; `delta_c` is defined in 14 base settings, positive in ten, sum +5.98, p = 0.0161 against a Holm limit of 0.05 (H45). Per stratum, reported without a verdict: inside p = 0.063 (six contribute), outside p = 0.20 (eight). Among decided cells the rule has a balanced accuracy of 0.963 (`N` = 32: 53 of 54 "ahead", 17 of 18 "behind") and 1.0 (`N` = 128: 17 of 17, 3 of 3 -- three is the registered minimum) (H46). The two exceptions lie in the outside stratum: `s12/x2.8` (`E_32 / 32` = 0.586, within 5 % of the threshold, decided "ahead", z = +4.18) and `s17/x11.2` (0.428, decided "behind", z = −3.34). So R39's "without exception where the side is settled" (N-71) does not carry over for `N` = 32: no threshold classifies all 72 decided cells (the best, any threshold above 0.4247 `N` up to 0.4277 `N`, gets 71; 0.5 `N`, 9/16 `N` and 0.6 `N` get 70), while for `N` = 128 any threshold from 0.257 `N` to 0.653 `N` classifies its 20. Post hoc: the baseline, too, has a balanced accuracy among decided cells of 0.907 (`N` = 32; 44 of 54 and 18 of 18; inside 0.896, outside 0.917, above the rule's 0.900 there, though by count 31 of 36 against the rule's 34 of 36) and 1.0 (`N` = 128), so it would have met the limit of H46 as well. Neither H46 nor H42 separates the two (the baseline's own "ahead" cluster value is positive in 20 of 20 base settings, sum +66.97); H43 and H45 do: the baseline's "behind" cluster value is negative in only 11 of 20 (sum −14.14, p = 0.27), and H45 rests cell by cell on ten decided cells of `N` = 32 (nine as the rule says). On all 120 cells the point estimate lies on the rule's side in 104 and 108, on the baseline's in 95 and 93. Spearman between `E_N / N` and `z`: −0.76 and −0.61. | H45, H46 CONFIRMED; the exceptions, the thresholds, the baseline among decided cells and its cluster values are post hoc or reported | campaign L, `reported` |
+| N-78 | No bias of the scoring against the simulated bit was detected where it can be checked, and there it costs, in the median, a factor of 6 to 20 in `z`. On the short plans of campaign S the difference of Brier scores against the bit (`y`) and against the exact filter's probability (`t`) agree: 84 pooled z-tests of `y − t` (80 per base setting and pair, with standard errors of 4.0e-5 to 8.2e-4, and 4 per pair over all cells), none rejected at family-wise 0.01, largest `|z|` 2.40; pooled over all cells z = +0.93, −0.63, +0.20, +0.85 (the identity `E[y − t | readings] = 0` holds because the Brier score is proper; Gneiting & Raftery 2007, doi:10.1198/016214506000001437). Over the cells with `|z_t| > 2` the median of `|z_y| / |z_t|` is 0.085, 0.050, 0.173 and 0.082 for the four pairs. A loss of this order, measured on these 12-reading plans only, is why the verdicts are taken per base setting and one reason why 48 (`N` = 32) and 100 (`N` = 128) of the 120 cells stay undecided; small true differences near the reversal are another. By design no verdict of R40 depends on a reference filter (NR-01); the positive control asked for in NR-02 ran in every cell and detected no bias; on long plans the scoring cannot be checked directly (protocol, *Limits*). | control passed | campaign S, `control` |
+| N-79 | The stated probabilities were too low for H46, and only there visibly. On the pilot base settings at a quarter of the sessions 17 (`N` = 32) and 1 (`N` = 128) cells had been decided; with four times the sessions 72 and 20 were. The forecast of 0.10 was argued from one pilot cell and did not allow for that; the projection that also pointed low had been recognised before the run as no guide to counts of single cells, and was kept as it ran. One outcome cannot show a miscalibration. | forecast score 0.150 | `forecast` in the results file; protocol, *What the exploration showed* |
+
+**Reproduction.** The test suite recomputes on every platform of the CI matrix all 500 sessions of
+`s13/x11.2` in campaign S (the exact filter and all five filters; `y` and `t` of all four pairs and
+the exact filter's number of components) and all 1000 sessions of `s06/x1.4` in campaign L for
+`discrete-32` and `optimal-32` (Brier scores, `E_N` and the paired difference of `eq32`), relative
+tolerance 1e-9 (1e-6 for the paired difference and its standard error) on Linux with glibc, the
+platform of the run; elsewhere the cell of campaign L is checked in distribution only, for the
+reason in the next paragraph. The three larger filters of campaign L are not recomputed in the suite
+(175 CPU-minutes for the campaign). There is no second full run: the run was at the registration
+commit itself, and the runner reproduces eight stored Brier scores of R39 bit for bit
+(`--replay-r39`).
+
+**Bit for bit on one platform only (found by CI after the documentation commit `53665ae`).** On the
+Windows runners the recomputed mean Brier score of `discrete-32` in `s06/x1.4` differed from the
+stored one by a relative 6.9e-8 (0.029110198 against 0.029110200), against the test's tolerance of
+1e-9; Linux reproduced it exactly. The cause, found on Linux: the discrete filter merges successors
+whose `(x0, x, mean)` are equal as floats. Two paths that differ only in readings long past have
+offset means whose gap shrinks by `bias_ar (1 - gain)` per target reading (0.43 in this cell), so
+after some forty readings they are a few ulps apart, and whether they merge depends on rounding: in
+session 90, at reading 51 (counted from 0), parents one ulp apart merge while three pairs of
+successors one or two ulps apart stay separate. A different merge changes the random truncation that
+follows, and the session continues as under another draw. One ulp up or down in every reading
+changed every one of the cell's 1000 sessions (a session's Brier score by up to 0.0017) and the
+cell's mean by a relative 1.4e-4, 0.006 of its standard error; perturbing `exp` and `log` inside the
+filters by a relative 1e-12 changed no session by more than 1e-12, and the optimal filter, which
+does not merge, kept its path under the same nudge of the readings. The readings are drawn by
+`NormalDist.inv_cdf`, whose C implementation calls the platform's `log`; that is the likely route by
+which they differ on Windows (not observed directly: no Windows machine was used). The stored
+figures come from one run on one platform and are not affected; a run elsewhere would be another
+realisation of the truncation in some sessions, a difference far inside the sampling error (here
+3e-6 of a standard error). The test now checks the cell to 1e-9 on Linux with glibc and within one
+standard error elsewhere, and a new test pins the mechanism: one ulp more in every reading changes
+the path of `discrete-32` in at least five of ten sessions and that of `optimal-32` in none.
+
+**Independent reading of the runner (before any figure of the run existed).** While the
+registered run was computing, a separate read-only pass (same model family, no filter run, no
+results file) compared the frozen protocol with the runner sentence by sentence: the sides, the
+zone and the baseline with their strictness, the signs of the pairs, the four Holm families and
+their levels, the four cluster values, H42–H47, the control with its VOID rule, the drawing of
+the base settings, the random streams, the scores, and the diff since the draft (only the stated
+probabilities changed in the runner). No rule differs from the code. Three points of the
+reporting list are not met by the runner as written (protocol, *Deviations*): the forecast score
+would have been missing had the control failed; the baseline's accuracy among decided cells is
+not stored (computed afterwards from the stored table); the power comparison of campaign S is
+stored as raw lists. Places where the wording leaves a choice and the runner takes one: draws
+are rounded to four significant digits and "outside" is judged on the rounded values against
+closed intervals, without the offset's autoregression; a base setting whose cluster value is
+exactly zero still contributes; the t-tests form their own Holm family at 0.05; H47 looks at the
+rule's pair of each `N` only; a cell whose 1000 session differences were all identical would be
+"decided" with a stored `z` of 0 (unreachable here; no cell has a standard error of zero).
+
+**Self-critique (same day, before the pull request was updated).** (1) The transfer is shown for the
+two sides of the rule pooled over both `N`, and for equal `N`; it is not shown stratum by stratum
+for "behind" and for the comparison with the baseline: outside, only three base settings reach the
+"behind" side (p = 0.25) and the rule's advantage over the baseline is not significant there (p =
+0.20). What holds outside the region is "ahead" and "equal" (p = 2 / 2^10 each) and the zone. (2)
+H45 passed with p = 0.016 on 14 base settings, four of them negative, and per cell it rests on ten
+decided cells; it is the weakest of the four tests and the one the self-diagnosis claim most depends
+on. (3) H46 passed at its minimum for `N` = 128 (three cells decided "behind") and would have passed
+for the noise baseline too; it is not evidence for the rule over the baseline, and neither is H42
+(the baseline's "ahead" side passes the same test, post hoc); H43 and H45 are. (4) Two decided cells
+contradict the rule, so the threshold of R39 is a good empirical rule here, not a boundary; no
+threshold is derived and none is claimed. (5) The effects are small: for the rule's pairs at most
+about 1.4 % (`N` = 32) and 0.3 % (`N` = 128) of the Brier score against the bit, at equal `N` 0.8 %
+to 4.7 %; shares of a score that contains the variance of the bit itself. The verdicts say on which
+side a filter is, with sessions as replication; they do not say that the difference matters for any
+use. (6) "Four times the particles" is not equal run time: the sampled filter of each of the rule's
+pairs took 1.32 and 1.46 times as long as the discrete one, at equal `N` the discrete filter about
+2.6 times as long as the sampled one (one machine, one run). (7) The cluster tests assume
+independent base settings (true by construction) and cluster values symmetric about zero under the
+null hypothesis (an approximation for means of `z`); H46 and H47 count cells and carry no sampling
+theory. (8) The stated probabilities were set after the exploration on pilot base settings, with the
+parameter values of the registered base settings printed in the protocol; N-79. (9) The scoring
+against the bit is checked on 12-reading plans only; on 100 readings it rests on the identity and on
+the simulation drawing the bit from the model the filters assume. (10) The DOIs cited in the
+protocol (Gneiting & Raftery 2007; Ibragimov & Mueller 2010; Bakirov & Szekely 2006) were confirmed
+in publisher and index records found by web search; doi.org was not reachable from the session.
+
+**Second reading, of the texts (after the documentation commit `53665ae`).** A separate read-only
+pass (same model family) recomputed about 125 quoted figures from the results file and read this
+section, the README, the outcome section of the protocol, the CHANGELOG and the history row for
+statements the tests do not carry. The figures reproduced except one rounding (Spearman for `N` =
+128 is −0.6149 and had been written −0.62). Corrected after it: "before any figure of the design was
+seen" (a scan of `E_N / N` alone had set the number of base settings and the pooling); "transfers
+... outside the region" without the restriction that outside only "ahead", equal `N` and the zone
+are shown; "about a hundredth of the Brier score" for all differences (it fits pair `32` only; pair
+`128` stays below 0.4 %, the pairs at equal `N` reach 4.7 %); the factor of 6 to 20 in `z`, which is
+a median over cells of the 12-reading plans, and its use as the whole reason for the undecided
+cells; "unbiased, so no verdict depends on a reference filter" (the design removes the reference;
+the control detected no bias); the band of best thresholds (above 0.4247 `N` up to 0.4277 `N`, not
+0.425 to 0.427); "six doublings" (five); the count of negative controls (24 broken histories and one
+intact one, not 25); "every score" of R39 against a reference (its H38 was scored against the bit);
+the run-time sentence of item (6); and the baseline among decided cells per stratum, promised by
+deviation 2 and missing (outside, its balanced accuracy is 0.917 against the rule's 0.900). Added
+from it, post hoc: H42 does not separate the rule from the baseline either; H43 and H45 do. No
+verdict and no stored figure is affected.
+
+Mutants M90–M95 (`paired.py`: `sign_flip_test` with strict exceedance, one-sided, without tolerance;
+`cluster_t_test` with `k` degrees of freedom and with the population spread; `student_t_two_sided`
+with the arguments of the incomplete beta function swapped), each with the expected verdict
+`relation`; 95 in total.
+
+Not checked in R40: any base setting outside the twenty, any noise factor outside the six; `N` other
+than 32 and 128 for the rule, and plan lengths other than 100; a derivation of the thresholds; equal
+run time; the bootstrap proposal; the written bit; the unbiasedness of the scoring on long plans
+beyond the identity; bit-for-bit reproduction on platforms other than Linux with glibc; planning and
+parameter estimation in the hybrid model; any instrument.
+
+Cross-family review of R40 (2026-12-16, GPT-6.2 round R1 via 007acc2, at `c9b93db`; static plus
+own arithmetic, the 1492 tests and the simulation were not re-run there). Verdict PASS_SCOPED for
+the arithmetic, P1 for statistical generalisation. Confirmed: coverage 92/240 = 0.3833333 and
+selective accuracy 90/92 = 0.9782609, which are two separate quantities and are reported separately.
+Scoped: H45 (p = .0161 over 14 contributing settings) does not hold within either stratum alone
+(outside p = .20, behind p = .25 over 3 settings) and is not a general proof; H46/H47 are
+descriptive; the counterexamples s12/x2.8 and s17/x11.2 stay in the record and are not excluded
+post hoc. New, NR-STAT-SIGN-01: a zero mean does not imply sign symmetry, and the sign-flip test
+needs symmetry. Exact counterexample: X = +1 with probability .9 and X = -9 with probability .1
+(E[X] = 0), n = 20; all twenty values are +1 with probability .9^20 = 0.1215767, and then the
+two-sided sign-flip p-value is 2/2^20, so the test rejects a true null at least that often at a
+nominal .05 (the review's full count, 0.1239627, was recomputed by a separate script on the Vero
+side). The protocol names symmetry as an assumption (see `HYBRID_TRANSFER_PROTOCOL.md`); R40 does
+not test it, and no R40 verdict is a claim beyond symmetric cluster values.
+
+## 15. Not checked
 
 R6 figures, rounds R1–R7, the literature list of the earlier report, any
 statement about other projects, Python < 3.12.
