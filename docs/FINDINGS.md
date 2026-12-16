@@ -776,8 +776,22 @@ Not checked in R40: any base setting outside the twenty, any noise factor outsid
 than 32 and 128 for the rule, and plan lengths other than 100; a derivation of the thresholds; equal
 run time; the bootstrap proposal; the written bit; the unbiasedness of the scoring on long plans
 beyond the identity; bit-for-bit reproduction on platforms other than Linux with glibc; planning and
-parameter estimation in the hybrid model; any instrument. A cross-family review of R40 has not been
-done.
+parameter estimation in the hybrid model; any instrument.
+
+Cross-family review of R40 (2026-12-16, GPT-6.2 round R1 via 007acc2, at `c9b93db`; static plus
+own arithmetic, the 1492 tests and the simulation were not re-run there). Verdict PASS_SCOPED for
+the arithmetic, P1 for statistical generalisation. Confirmed: coverage 92/240 = 0.3833333 and
+selective accuracy 90/92 = 0.9782609, which are two separate quantities and are reported separately.
+Scoped: H45 (p = .0161 over 14 contributing settings) does not hold within either stratum alone
+(outside p = .20, behind p = .25 over 3 settings) and is not a general proof; H46/H47 are
+descriptive; the counterexamples s12/x2.8 and s17/x11.2 stay in the record and are not excluded
+post hoc. New, NR-STAT-SIGN-01: a zero mean does not imply sign symmetry, and the sign-flip test
+needs symmetry. Exact counterexample: X = +1 with probability .9 and X = -9 with probability .1
+(E[X] = 0), n = 20; all twenty values are +1 with probability .9^20 = 0.1215767, and then the
+two-sided sign-flip p-value is 2/2^20, so the test rejects a true null at least that often at a
+nominal .05 (the review's full count, 0.1239627, was recomputed by a separate script on the Vero
+side). The protocol names symmetry as an assumption (see `HYBRID_TRANSFER_PROTOCOL.md`); R40 does
+not test it, and no R40 verdict is a claim beyond symmetric cluster values.
 
 ## 15. Not checked
 
