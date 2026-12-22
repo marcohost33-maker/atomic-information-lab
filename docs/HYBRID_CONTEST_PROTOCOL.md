@@ -1,8 +1,13 @@
 # R41 pre-registered campaign: where the self-diagnosis rule and the noise level disagree (follow-up of R40)
 
-**Status:** DRAFT, not a registration. The rules, base settings, campaigns and session counts below
-are fixed before any exploration; the stated probabilities are set after the exploration on pilot
-base settings.
+**Status:** registered before any filter was run on the 64 base settings below. This file,
+`scripts/hybrid_contest.py` with its tests (`tests/test_r41_runner.py`) and the output of the
+exploration on pilot base settings (`docs/HYBRID_CONTEST_EXPLORATION.json`) are committed together.
+Rules, base settings, campaigns and session counts were fixed in a draft (`b85f36a`, not a
+registration) before the exploration ran at that commit on a clean tree; what changed since is
+listed under *Changes since the draft*. The results file `docs/HYBRID_CONTEST_RESULTS.json` is
+produced afterwards by the unchanged runner. Changes after the run go under *Deviations* below,
+never into the rules.
 
 ## Why this run
 
@@ -210,14 +215,15 @@ is rejected by Holm, more values are positive than negative, and at least eight 
 non-zero value. A test that is rejected with more *negative* values is **refuted** and in addition
 reported as *rejected against the rule*: the data then say the opposite of the rule, which is more
 than a missing confirmation. "Stated probability" is the registrant's probability, fixed at
-registration, that the prediction will be confirmed.
+registration, that the prediction will be confirmed; the Brier score of the four forecasts is
+reported (a constant 0.5 scores 0.25).
 
 | ID | Prediction | Rule | Stated probability |
 |---|---|---|---|
-| H48 | `N` = 32: where rule and noise baseline disagree, the rule is right in more base settings | sign test on the contest cells of `N` = 32: rejected by Holm, more positive than negative, at least 8 contributing | set after the exploration |
-| H49 | `N` = 128: the same | sign test on the contest cells of `N` = 128: rejected by Holm, more positive than negative, at least 8 contributing | set after the exploration |
-| H50 | `N` = 32: where the rule says "behind", `optimal-128` is ahead in more base settings | sign test on the behind cells of `N` = 32: rejected by Holm, more positive than negative, at least 8 contributing | set after the exploration |
-| H51 | `N` = 32: the rule is right just below its threshold: in the band from `3 N / 8` to `9 N / 16` `discrete-32` is ahead in more base settings | sign test on the band cells of `N` = 32: rejected by Holm, more positive than negative, at least 8 contributing | set after the exploration |
+| H48 | `N` = 32: where rule and noise baseline disagree, the rule is right in more base settings | sign test on the contest cells of `N` = 32: rejected by Holm, more positive than negative, at least 8 contributing | 0.95 |
+| H49 | `N` = 128: the same | sign test on the contest cells of `N` = 128: rejected by Holm, more positive than negative, at least 8 contributing | 0.85 |
+| H50 | `N` = 32: where the rule says "behind", `optimal-128` is ahead in more base settings | sign test on the behind cells of `N` = 32: rejected by Holm, more positive than negative, at least 8 contributing | 0.93 |
+| H51 | `N` = 32: the rule is right just below its threshold: in the band from `3 N / 8` to `9 N / 16` `discrete-32` is ahead in more base settings | sign test on the band cells of `N` = 32: rejected by Holm, more positive than negative, at least 8 contributing | 0.15 |
 
 What the outcomes would mean, written before the run: H48 refuted and H49 confirmed -- the claim that
 the rule carries information beyond the noise level is kept for `N` = 128 and withdrawn for `N` = 32
@@ -250,6 +256,39 @@ Seen:
    settings 53, 53, 25 and 27 contribute to H48 to H51, and 350 (cell, N) are selected. The run time
    projected to about three hours for the session counts first written down (P 200, E 2000 and
    1000), which were lowered to those above before the draft was committed.
+4. **The exploration** (`docs/HYBRID_CONTEST_EXPLORATION.json`, run at `b85f36a`): the draft runner on
+   the 64 pilot base settings (seed 900041) with P 30, E 250 and 150, S 125 sessions. These were the
+   first scores of this design that were looked at, and they set the stated probabilities.
+
+## What the exploration showed (pilot base settings, not the registered ones)
+
+* **Control**: passed; the largest of the 260 `|z|` is 2.72.
+* **H48** (`N` = 32, contest): 46 of 55 base settings positive, p = 4.3e-7. This contradicts the post
+  hoc reading of R40 that led to this run (3 of 8 outside the region of R38): the eight base settings
+  there were too few to say so.
+* **H49** (`N` = 128, contest): 45 of 56 positive, p = 5.4e-6.
+* **H50** (`N` = 32, behind): 21 of 22 positive, p = 1.1e-5.
+* **H51** (`N` = 32, band): 15 of 26 positive, p = 0.56: neither for nor against the rule.
+* **At about equal run time** (`optimal-96` instead of `optimal-128`; 0.0117 s per session for both it
+  and `discrete-32`): contest 52 of 55, behind 20 of 22, band 23 of 26 positive.
+* **The projection** to the registered session counts confirms H48 to H51 in 99.3, 70.1, 99.7 and 8.8 %
+  of 1000 redrawn data sets and rejects none against the rule. For H49 it is too low by its
+  construction: it adds noise to pilot estimates that carry as much noise already.
+
+**Stated probabilities.** H48 0.95 and H50 0.93: clear with a quarter of the sessions; what is left is
+that the registered base settings are other draws, and for H50 that fewer of them may reach the
+"behind" side. H49 0.85: clear on the pilot settings, but the differences are small (median 1.1e-4)
+and the projection is lower. H51 0.15: the pilot share is 0.58, and with about 26 contributing base
+settings a share of about 0.8 is needed.
+
+## Changes since the draft
+
+1. The stated probabilities (runner: `FORECAST`, all 0.5 in the draft; protocol: "set after the
+   exploration").
+2. The status paragraph, item 4 of *What was seen*, the section *What the exploration showed*, and the
+   half sentence on the Brier score of the forecasts.
+3. Nothing else: no rule, base setting, level, session count or campaign; the runner differs from the
+   draft in `FORECAST` only (tested).
 
 
 ## If the run stops with an error

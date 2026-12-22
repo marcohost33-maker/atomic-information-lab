@@ -123,10 +123,10 @@ TESTS = {  # id: (role of the cells, N); a positive cluster value always means "
 }
 ROLES = ("contest", "behind", "band")
 FORECAST = {  # stated probabilities, set after the exploration on pilot settings (the rules were fixed before it)
-    "H48": 0.5,
-    "H49": 0.5,
-    "H50": 0.5,
-    "H51": 0.5,
+    "H48": 0.95,
+    "H49": 0.85,
+    "H50": 0.93,
+    "H51": 0.15,
 }
 rule_side = ht.rule_side
 baseline_side = ht.baseline_side

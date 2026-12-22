@@ -7,10 +7,13 @@ on pilot settings with shortened plans, of which only the structure is looked at
 
 from __future__ import annotations
 
+import ast
 import copy
+import hashlib
 import importlib.util
 import json
 import re
+import subprocess
 import sys
 from math import comb
 from pathlib import Path
@@ -409,3 +412,91 @@ def test_post_hoc_figures_of_r40_quoted_in_the_protocol():
     flat = re.sub(r"\s+", " ", _frozen())
     assert "better than the baseline in 12 of 14 base settings, for `N` = 32 in 7 of 14" in flat
     assert "in 3 of 8" in flat and "5 of 13 base settings (1 of 6 outside" in flat and "p = 0.180" in flat
+
+
+# ------------------------------------------------------------------- the draft and the exploration
+DRAFT = "b85f36a"  # runner, protocol and exploration script before the exploration: not a registration
+EXPLORATION = ROOT / "docs" / "HYBRID_CONTEST_EXPLORATION.json"
+explore = _load("hybrid_contest_explore")
+
+
+def _at_draft(path: str) -> str:
+    out = subprocess.run(["git", "-C", str(ROOT), "show", f"{DRAFT}:{path}"], capture_output=True, check=False)
+    if out.returncode != 0:
+        pytest.skip(f"needs git history with {DRAFT}")
+    return out.stdout.decode("utf-8")
+
+
+def _statements(source: str) -> dict[str, str]:
+    """Every top-level statement of a module, keyed by the name it binds (else by its text)."""
+    out = {}
+    for node in ast.parse(source).body:
+        text = ast.dump(node)
+        if isinstance(node, ast.Assign):
+            out[ast.dump(node.targets[0])] = text
+        else:
+            out[getattr(node, "name", text)] = text
+    return out
+
+
+def test_the_runner_differs_from_its_draft_in_the_stated_probabilities_only():
+    old = _statements(_at_draft("scripts/hybrid_contest.py"))
+    new = _statements((ROOT / "scripts" / "hybrid_contest.py").read_text(encoding="utf-8"))
+    assert list(old) == list(new)
+    changed = [k for k in new if new[k] != old[k]]
+    assert len(changed) == 1 and "FORECAST" in changed[0]
+    assert hc.FORECAST == {"H48": 0.95, "H49": 0.85, "H50": 0.93, "H51": 0.15}
+
+
+def test_the_rules_of_the_protocol_are_those_of_the_draft():
+    draft, now = _at_draft("docs/HYBRID_CONTEST_PROTOCOL.md").replace("\r\n", "\n"), _frozen().replace("\r\n", "\n")
+    old_rows, rows = _prediction_rows(draft), _prediction_rows(now)
+    assert {h: r[:2] for h, r in old_rows.items()} == {h: r[:2] for h, r in rows.items()} and len(rows) == 4
+    assert {r[2] for r in old_rows.values()} == {"set after the exploration"}
+    assert {h: float(r[2]) for h, r in rows.items()} == hc.FORECAST
+    for section in (
+        "## Why this run",
+        "## What changes against R40, and why",
+        "## Model, filters, scoring",
+        "## Design: 64 base settings, six noise levels",
+        "## Setting",
+        "## Campaigns",
+        "## The positive control",
+        "## Cluster values and test",
+        "## Limits stated before the run",
+    ):
+        start = draft.index(section)
+        end = draft.index("\n## ", start + 3)
+        assert draft[start:end] in now + "\n## ", section
+    meaning = draft[draft.index("What the outcomes would mean") : draft.index("Reported without a prediction")]
+    assert meaning in now
+
+
+def test_exploration_is_labelled_uses_only_pilot_settings_and_the_draft_runner():
+    doc = json.loads(EXPLORATION.read_text(encoding="utf-8"))
+    assert doc["schema"] == explore.SCHEMA and doc["status"] == explore.STATUS
+    assert doc["setting"]["seed"] == hc.PILOT_SEED != hc.BASE_SEED
+    assert doc["setting"]["bases"] == hc.draw_bases(hc.PILOT_SEED)
+    assert doc["setting"]["sessions"] == explore.COUNTS
+    assert doc["provenance"]["dirty"] is False and doc["provenance"]["git_head"].startswith(DRAFT)
+    source = _at_draft("scripts/hybrid_contest.py")
+    assert doc["provenance"]["sha256_runner"] == hashlib.sha256(source.encode("utf-8")).hexdigest()
+
+
+def test_protocol_quotes_the_exploration_as_stored():
+    doc = json.loads(EXPLORATION.read_text(encoding="utf-8"))
+    flat = re.sub(r"\s+", " ", _frozen())
+    d = hc.decide(doc["campaigns"]["E"]["cells"], doc["campaigns"]["S"]["cells"])
+    assert d["control"]["pass"] and f"{d['control']['largest_abs_z']:.2f}" == "2.72"
+    p = d["predictions"]
+    assert {h: p[h]["verdict"] for h in IDS} == {h: v["verdict"] for h, v in doc["pilot"]["predictions"].items()}
+    for h, text in (("H48", "46 of 55"), ("H49", "45 of 56"), ("H50", "21 of 22"), ("H51", "15 of 26")):
+        assert f"{p[h]['positive']} of {p[h]['positive'] + p[h]['negative']}" == text and text in flat
+    assert [f"{p[h]['p_value']:.1e}" for h in IDS[:3]] == ["4.3e-07", "5.4e-06", "1.1e-05"]
+    assert f"{p['H51']['p_value']:.2f}" == "0.56" and f"{p['H49']['median']['value']:.1e}" == "1.1e-04"
+    equal = hc.describe(doc["campaigns"]["E"]["cells"], doc["campaigns"]["P"]["cells"])["equal_run_time"]
+    assert [(equal[r]["positive"], equal[r]["clusters"]) for r in hc.ROLES] == [(52, 55), (20, 22), (23, 26)]
+    assert "contest 52 of 55, behind 20 of 22, band 23 of 26 positive" in flat
+    share = doc["projection"]["confirmed_share"]
+    assert [round(100 * share[h], 1) for h in IDS] == [99.3, 70.1, 99.7, 8.8]
+    assert set(doc["projection"]["rejected_against_the_rule_share"].values()) == {0.0}
