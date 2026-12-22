@@ -5,6 +5,42 @@ Changelog; versioning: SemVer.
 
 ## [Unreleased]
 
+### Added -- R41: contest between the self-diagnosis rule and the noise level (64 new base settings)
+- Pre-registered run: `docs/HYBRID_CONTEST_PROTOCOL.md`, `scripts/hybrid_contest.py`, `tests/test_r41_runner.py`, exploration
+  `docs/HYBRID_CONTEST_EXPLORATION.json`; registration `b9b597c`, results `docs/HYBRID_CONTEST_RESULTS.json` alone in `824e18f`.
+  Control passed; H48 to H50 confirmed, H51 refuted (not against the rule). The first attempt at the run was lost to a restart
+  of the machine before it had written anything (protocol, *Deviations*).
+- `scripts/hybrid_contest_supplement.py`: the rule against the cut-offs on the noise level from that of R40 upwards and against a constant "ahead";
+  fixed after the registration and before the results existed; holds for `N` = 32 and 128.
+- Findings N-80 to N-84 (FINDINGS section 15; "Not checked" is now section 16). H45 of R40 is not significant without the
+  assumption of symmetry (exact sign test p = 0.180); its statement now rests on R41.
+- `scripts/verify_preregistration.py`: `--chain r41` (base settings, session counts, forecasts, tests, and the selection of the
+  evaluated cells recomputed from the pilot values); `--chain all` and CI include it.
+- Tests: `tests/test_r41_results.py`.
+
+### Added -- R41: tools for runs that must not be lost or misread
+- `scripts/run_journal.py`: restartable campaigns for the next registered runs. Each finished work unit is
+  appended to a journal with a checksum and forced to disk; a second call computes the missing units only and
+  returns the uninterrupted result bit for bit. A journal of another run (seed, code digest, work list) is
+  refused, and `progress` shows counts, never figures. `write_atomic` replaces a result file as a whole. The
+  reason: the first attempt at the R41 run was lost to a restart of the machine.
+- `scripts/mutation_probe.py` no longer gives a verdict without a measurement: a suite of which no test was
+  executed was reported as `survives` (or as a green baseline) and is now an error, a survivor must have run
+  as many tests as the baseline, and a suite that runs into its time limit is a `hang`, which never counts
+  as a kill.
+- `.gitattributes`: every checkout has the line ends of the Git blob, so digests of file bytes agree on
+  Windows; two old test files were converted from CRLF.
+
+### Fixed
+- `paired.median_interval`: the midpoint of an even sample overflowed to infinity near the largest float.
+
+### Added -- R41: cluster statistics that need no symmetry
+- `paired.median_interval` (order-statistic interval for a median, exact coverage) and
+  `paired.share_interval` (Clopper-Pearson). The module text states what `sign_flip_test` assumes:
+  values with mean zero that are not symmetric about zero are rejected at the nominal 5 % level with
+  probability 0.124 in an exactly computed example of twenty clusters (raised by the cross-family
+  reviews; `tests/test_r41_tools.py`), while the sign test keeps its level. Mutants M96-M99 (99 in total).
+
 ### Added -- R40: transfer test of the self-diagnosis rule (twenty new base settings, scored against the simulated bit)
 - Pre-registered run: `docs/HYBRID_TRANSFER_PROTOCOL.md`, `scripts/hybrid_transfer.py`,
   `tests/test_r40_runner.py` and the exploration on pilot base settings

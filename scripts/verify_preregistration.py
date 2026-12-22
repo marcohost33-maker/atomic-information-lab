@@ -1,16 +1,17 @@
 """Check the evidence chain of a pre-registered run from git history alone (R30, AIL-03 / AIL4-04).
 
 Usage:
-    python scripts/verify_preregistration.py [--repo DIR] [--chain r29|r33|r34|r37|r38|r39|r40|all] [--head REV]
+    python scripts/verify_preregistration.py [--repo DIR] [--chain r29|r33|r34|r37|r38|r39|r40|r41|all] [--head REV]
     python scripts/verify_preregistration.py [--repo DIR] [--prereg COMMIT] [--head REV]   (R29 files)
 
-Chains (R34b, R37, R38, R39, R40): ``r29`` (default; protocol ``docs/ESTIMATOR_PROTOCOL.md``
+Chains (R34b, R37 to R41): ``r29`` (default; protocol ``docs/ESTIMATOR_PROTOCOL.md``
 registered in ``1097c2d``), ``r33`` (``docs/PL_FALSIFICATION_PROTOCOL.md``, runner registered in
 ``01048a6``), ``r34`` (``docs/GAUSSIAN_PROTOCOL.md``, registered in ``f1eb353``), ``r37``
 (``docs/HYBRID_PROTOCOL.md``, registered in ``4d37fd3``), ``r38``
 (``docs/HYBRID_BLIND_PROTOCOL.md``, registered in ``2c4d883``), ``r39``
-(``docs/HYBRID_LADDER_PROTOCOL.md``, registered in ``1a5b211``) and ``r40``
-(``docs/HYBRID_TRANSFER_PROTOCOL.md``, registered in ``73b049b``); ``all`` checks every chain. C5 is
+(``docs/HYBRID_LADDER_PROTOCOL.md``, registered in ``1a5b211``), ``r40``
+(``docs/HYBRID_TRANSFER_PROTOCOL.md``, registered in ``73b049b``) and ``r41``
+(``docs/HYBRID_CONTEST_PROTOCOL.md``, registered in ``b9b597c``); ``all`` checks every chain. C5 is
 chain-specific; for ``r33`` it is not implemented and listed under ``not_checked`` instead of
 being counted as a pass. Prints a JSON report and exits 0 only if every check passes.
 
@@ -463,6 +464,137 @@ def _c5_r40(proto_pre: str | None, results_text: str | None) -> dict:
     }
 
 
+R41_ROWS = {
+    "base_seed": ("base seed", int),
+    "bases": ("base settings", int),
+    "anchored": ("base settings with reference readings", int),
+    "levels": ("noise levels", _levels),
+    "sessions_p": ("sessions campaign P, per cell", int),
+    "sessions_e32": ("sessions campaign E for N = 32, per selected cell", int),
+    "sessions_e128": ("sessions campaign E for N = 128, per selected cell", int),
+    "sessions_s": ("sessions campaign S, per cell", int),
+    "readings_short": ("readings short plan", int),
+    "readings_long": ("readings long plan", int),
+    "design_digest": ("design digest", str),
+}
+
+
+def r41_protocol_setting(text: str) -> dict:
+    """Seed, base settings, noise levels, session counts, plan lengths and design digest of the R41 protocol."""
+    return _setting_rows(text, R41_ROWS)
+
+
+R41_FILTERS = {"E32": ["discrete-32", "optimal-128", "optimal-96"], "E128": ["discrete-128", "optimal-512"]}
+
+
+def _r41_selection(pilot_cells: list[dict]) -> list:
+    """The cells campaign E has to hold, ``[N, base setting, level, pilot value, roles]``, from the pilot alone.
+
+    Written again from the protocol: rule ``E < 9 N / 16`` against baseline ``factor < sqrt(N / 8)``
+    (contest), rule side "behind", or ``3 N / 8 <= E < 9 N / 16`` (band).
+    """
+    out = []
+    for n in (32, 128):
+        for c in pilot_cells:
+            share = c["ess"][str(n)] / n
+            ahead, baseline = share < 9 / 16, c["noise_factor"] ** 2 < n / 8
+            roles = {
+                "rule": 1 if ahead else -1,
+                "baseline": 1 if baseline else -1,
+                "contest": ahead != baseline,
+                "behind": not ahead,
+                "band": ahead and share >= 3 / 8,
+            }
+            if roles["contest"] or roles["behind"] or roles["band"]:
+                out.append([n, c["base"], c["level"], c["ess"][str(n)], roles])
+    return sorted(out, key=lambda row: row[:3])
+
+
+def r41_results_setting(results: dict) -> dict:
+    """The R41 quantities as recorded, digest and selection recomputed, and what each campaign ran."""
+    st, camp = results["setting"], results["campaigns"]
+    bases, levels = st["bases"], st["levels"]
+    design = {"levels": levels, "bases": bases}
+    recomputed = hashlib.sha256(json.dumps(design, sort_keys=True, separators=(",", ":")).encode()).hexdigest()
+    p_cells, e_cells, s_cells = (camp[c]["cells"] for c in "PES")
+    return {
+        "base_seed": st["base_seed"],
+        "bases": len(bases),
+        "anchored": sum(bool(b["anchored"]) for b in bases),
+        "levels": levels,
+        "sessions_p": st["sessions"]["P"],
+        "sessions_e32": st["sessions"]["E32"],
+        "sessions_e128": st["sessions"]["E128"],
+        "sessions_s": st["sessions"]["S"],
+        "readings_short": st["readings"]["short"],
+        "readings_long": st["readings"]["long"],
+        "design_digest": st["design_digest"],
+        "recomputed_digest": recomputed,
+        "scale": st["scale"],
+        "grid": sorted([b["index"], level] for b in bases for level in range(len(levels))),
+        "ran_cells": {
+            "P": sorted([c["base"], c["level"]] for c in p_cells),
+            "S": sorted([c["base"], c["level"]] for c in s_cells),
+        },
+        "selected": _r41_selection(p_cells),
+        "evaluated": sorted(
+            ([c["n"], c["base"], c["level"], c["pilot_ess"], c["roles"]] for c in e_cells), key=lambda row: row[:3]
+        ),
+        "filters": st["filters"],
+        "ran_filters": {
+            f"E{n}": sorted({tuple(sorted(c["cells"])) for c in e_cells if c["n"] == n}) for n in (32, 128)
+        },
+        "test_levels": [st["level"], st["control_level"]],
+        "dirty": results["provenance"]["dirty"],
+        "ran_noise": sorted({(c["level"], c["noise_factor"]) for c in (*p_cells, *e_cells, *s_cells)}),
+        "ran_sessions": {
+            "P": sorted({c["sessions"] for c in p_cells}),
+            "E32": sorted({c["sessions"] for c in e_cells if c["n"] == 32}),
+            "E128": sorted({c["sessions"] for c in e_cells if c["n"] == 128}),
+            "S": sorted({c["sessions"] for c in s_cells}),
+        },
+        "plan_lengths": [
+            sorted({len(b["short_plan"]) for b in bases}),
+            sorted({len(b["long_cycle"]) for b in bases}),
+        ],
+        "strata": sorted({b["stratum"] for b in bases}),
+        "predictions": sorted(results["predictions"], key=lambda k: int(k[1:])),
+    }
+
+
+def _c5_r41(proto_pre: str | None, results_text: str | None) -> dict:
+    want = r41_protocol_setting(proto_pre or "")
+    got = r41_results_setting(json.loads(results_text or "{}"))
+    return {
+        "pass": all(got[k] == v for k, v in want.items())
+        and got["recomputed_digest"] == want["design_digest"]
+        and got["scale"] == 1.0
+        and len(got["grid"]) == want["bases"] * len(want["levels"])
+        and got["ran_cells"]["P"] == got["grid"]
+        and got["ran_cells"]["S"] == [[i, i % len(want["levels"])] for i in range(want["bases"])]
+        and got["evaluated"] == got["selected"]
+        and {k: got["filters"][k] for k in R41_FILTERS} == R41_FILTERS
+        and got["ran_filters"] == {k: [tuple(sorted(v))] for k, v in R41_FILTERS.items()}
+        and got["test_levels"] == [0.05, 0.01]
+        and got["dirty"] is False
+        and got["ran_noise"] == list(enumerate(want["levels"]))
+        and got["ran_sessions"]
+        == {
+            "P": [want["sessions_p"]],
+            "E32": [want["sessions_e32"]],
+            "E128": [want["sessions_e128"]],
+            "S": [want["sessions_s"]],
+        }
+        and got["plan_lengths"][0] == [want["readings_short"]]
+        and len(got["plan_lengths"][1]) == 1
+        and want["readings_long"] % got["plan_lengths"][1][0] == 0
+        and got["strata"] == ["outside"]
+        and got["predictions"] == [f"H{i}" for i in range(48, 52)],
+        "protocol": want,
+        "results": got,
+    }
+
+
 def _c5_r39(proto_pre: str | None, results_text: str | None) -> dict:
     want = r39_protocol_setting(proto_pre or "")
     got = r39_results_setting(json.loads(results_text or "{}"))
@@ -550,6 +682,12 @@ CHAINS = {
         "protocol": "docs/HYBRID_TRANSFER_PROTOCOL.md",
         "results": "docs/HYBRID_TRANSFER_RESULTS.json",
         "setting": _c5_r40,
+    },
+    "r41": {
+        "prereg": "b9b597c",
+        "protocol": "docs/HYBRID_CONTEST_PROTOCOL.md",
+        "results": "docs/HYBRID_CONTEST_RESULTS.json",
+        "setting": _c5_r41,
     },
 }
 

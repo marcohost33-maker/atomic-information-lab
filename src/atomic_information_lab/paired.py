@@ -66,6 +66,23 @@ independent normal cluster values with unequal variances at levels up to 0.083 (
 Szekely 2006, doi:10.1007/s10958-006-0366-5). The Student tail is the regularised incomplete beta
 function evaluated by its continued fraction (Abramowitz & Stegun 26.5.8).
 
+Symmetry is an assumption, not a detail (R41)
+---------------------------------------------
+"The mean is zero" does not imply "symmetric about zero". Twenty independent values that are +1
+with probability 0.9 and -9 with probability 0.1 have mean zero, and ``sign_flip_test`` rejects
+them at the nominal 5 % level with probability 0.124 (an exact figure; tests/test_r41_tools.py).
+No test repairs that in general: a test that keeps its level for every distribution with a finite
+mean has power at most that level against every alternative (Bahadur & Savage 1956,
+doi:10.1214/aoms/1177728077). What needs no symmetry is a statement about signs:
+``sign_test(values, [0.0] * k)`` is exact for "positive and negative are equally likely". If the
+clusters are independent but not identically distributed, with chances of a positive sign that
+only *average* 1/2, the binomial tail stays an upper bound for counts at least one away from
+``k / 2`` (Hoeffding 1956, doi:10.1214/aoms/1177728178). The price is the question that is
+answered: in how many base settings, not by how much. The size is reported next to it:
+``median_interval`` is the interval between two order statistics (exact coverage for the median
+of any continuous distribution), ``share_interval`` the interval of Clopper & Pearson (1934,
+doi:10.1093/biomet/26.4.404) for the share of positive signs.
+
 Predictive check (falsification from the readings alone)
 --------------------------------------------------------
 ``predictive_check`` uses only what an instrument would deliver, the readings: if the model
@@ -91,7 +108,7 @@ from __future__ import annotations
 import hashlib
 from collections.abc import Sequence
 from dataclasses import dataclass
-from math import comb, erfc, exp, expm1, fsum, inf, lgamma, log, log1p, sqrt
+from math import comb, erfc, exp, expm1, fsum, inf, isfinite, lgamma, log, log1p, sqrt
 from statistics import NormalDist
 
 from .model import _finite
@@ -105,6 +122,8 @@ __all__ = [
     "SignTest",
     "SignFlipTest",
     "ClusterT",
+    "MedianInterval",
+    "ShareInterval",
     "MAX_SIGN_FLIP_CLUSTERS",
     "brier",
     "mean_interval",
@@ -115,6 +134,8 @@ __all__ = [
     "spearman",
     "sign_flip_test",
     "cluster_t_test",
+    "median_interval",
+    "share_interval",
     "student_t_two_sided",
     "holm",
     "predictive_check",
@@ -209,6 +230,34 @@ class ClusterT:
     t: float
     df: int
     p_value: float
+
+
+@dataclass(frozen=True)
+class MedianInterval:
+    """Sample median with an order-statistic interval for the median of the distribution.
+
+    ``coverage`` is what the interval attains for a continuous distribution; it is at least
+    ``confidence``, because only the ``n + 1`` binomial probabilities are available.
+    """
+
+    n: int
+    median: float
+    low: float
+    high: float
+    coverage: float
+    confidence: float
+
+
+@dataclass(frozen=True)
+class ShareInterval:
+    """Observed share ``successes / n`` with its Clopper-Pearson interval."""
+
+    successes: int
+    n: int
+    share: float
+    low: float
+    high: float
+    confidence: float
 
 
 @dataclass(frozen=True)
@@ -470,6 +519,61 @@ def cluster_t_test(values: Sequence[float]) -> ClusterT:
     else:
         t = 0.0 if mean == 0.0 else (inf if mean > 0.0 else -inf)
     return ClusterT(k, mean, se, t, k - 1, student_t_two_sided(t, k - 1))
+
+
+def median_interval(values: Sequence[float], confidence: float = 0.95) -> MedianInterval:
+    """Distribution-free interval for the median from independent, identically distributed values.
+
+    The interval ``[x_(r), x_(n + 1 - r)]`` misses the median with probability
+    ``2 P(Bin(n, 1/2) <= r - 1)`` if the distribution is continuous (less with atoms); ``r`` is
+    the largest rank for which that is at most ``1 - confidence``. No symmetry is assumed. Refuses
+    samples so small that even their range does not reach ``confidence`` (five values at 95 %).
+    """
+    _probability(confidence, "confidence")
+    xs = sorted(_values(values, "values"))
+    n = len(xs)
+    miss, tail, r = 0.0, 0, 0
+    while r < n // 2:
+        tail += comb(n, r)
+        if 2 * tail / 2**n > 1.0 - confidence:
+            break
+        miss = 2 * tail / 2**n
+        r += 1
+    if r == 0:
+        raise ValueError(f"{n} values are too few for a median interval at confidence {confidence}")
+    middle = xs[n // 2]
+    if n % 2 == 0:
+        below = xs[n // 2 - 1]
+        middle = (below + middle) / 2.0
+        if not isfinite(middle):  # the sum of two finite values overflowed
+            middle = below / 2.0 + xs[n // 2] / 2.0
+    return MedianInterval(n, middle, xs[r - 1], xs[n - r], 1.0 - miss, confidence)
+
+
+def _beta_quantile(a: float, b: float, q: float) -> float:
+    """``x`` with ``I_x(a, b) = q`` by bisection."""
+    low, high = 0.0, 1.0
+    for _ in range(100):
+        x = (low + high) / 2.0
+        if _regularized_beta(a, b, x) < q:
+            low = x
+        else:
+            high = x
+    return (low + high) / 2.0
+
+
+def share_interval(successes: int, n: int, confidence: float = 0.95) -> ShareInterval:
+    """Clopper-Pearson interval for a binomial share (coverage at least ``confidence``)."""
+    _probability(confidence, "confidence")
+    for value in (successes, n):
+        if isinstance(value, bool) or not isinstance(value, int):
+            raise ValueError("successes and n must be integers")
+    if n < 1 or not 0 <= successes <= n:
+        raise ValueError("need n >= 1 and 0 <= successes <= n")
+    half = (1.0 - confidence) / 2.0
+    low = 0.0 if successes == 0 else _beta_quantile(successes, n - successes + 1, half)
+    high = 1.0 if successes == n else _beta_quantile(successes + 1, n - successes, 1.0 - half)
+    return ShareInterval(successes, n, successes / n, low, high, confidence)
 
 
 def holm(p_values: Sequence[float], alpha: float = 0.05) -> tuple[bool, ...]:

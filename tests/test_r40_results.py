@@ -749,7 +749,7 @@ def _load_verifier():
 @needs_history
 def test_verifier_passes_the_r40_chain():
     vp = _load_verifier()
-    assert list(vp.CHAINS)[-1] == "r40"
+    assert "r40" in vp.CHAINS
     rep = vp.verify_chain(ROOT, "r40")
     assert rep["all_pass"], {k: v["pass"] for k, v in rep["checks"].items()}
     assert rep["registration_commit"] == REGISTRATION and not rep["not_checked"]
@@ -951,7 +951,7 @@ def test_stored_verdicts_are_the_documented_ones_and_the_forecasts_are_scored():
     )
     for path, start, end in (
         (PROTOCOL, "\n## Outcome", None),
-        ("docs/FINDINGS.md", "\n## 14. R40", "\n## 15. Not checked"),
+        ("docs/FINDINGS.md", "\n## 14. R40", "\n## 15. R41"),
         ("README.md", "\n### The self-diagnosis rule on new ground", "\n## How it is verified"),
     ):
         text = _flat(path, start, end)
@@ -980,7 +980,7 @@ def test_results_support_the_statements_made_about_them():
     grid = _grid(r["campaigns"]["L"]["cells"])
     short = _grid(r["campaigns"]["S"]["cells"])
     protocol = _flat(PROTOCOL, "\n## Outcome")
-    findings = _flat("docs/FINDINGS.md", "\n## 14. R40", "\n## 15. Not checked")
+    findings = _flat("docs/FINDINGS.md", "\n## 14. R40", "\n## 15. R41")
     readme = _flat("README.md", "\n### The self-diagnosis rule on new ground", "\n## How it is verified")
 
     def quoted(text, *phrases):

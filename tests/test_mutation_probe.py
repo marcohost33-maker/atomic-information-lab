@@ -56,6 +56,45 @@ def test_failure_classification(message, verdict):
     assert probe.classify(message) == verdict
 
 
+# ------------------------------------------------------------------ R41: no verdict without a measurement
+def _verdict(tmp_path, body, **kwargs):
+    suite = tmp_path / "test_x.py"
+    suite.write_text("import pytest\n" + body, encoding="utf-8")
+    return probe._run_suite(ROOT / "src", str(suite), tmp_path, **kwargs)
+
+
+@pytest.mark.parametrize(
+    "body",
+    ["x = 1\n", "@pytest.mark.skip\ndef test_a():\n    assert False\n"],
+    ids=["nothing collected", "all skipped"],
+)
+def test_a_suite_that_executes_no_test_is_an_error_not_a_survivor(tmp_path, body):
+    with pytest.raises(RuntimeError, match="no test was executed"):
+        _verdict(tmp_path, body)
+
+
+def test_executed_tests_are_counted_without_the_skipped_ones(tmp_path):
+    body = "def test_a():\n    pass\n\n\n@pytest.mark.skip\ndef test_b():\n    pass\n"
+    assert _verdict(tmp_path, body) == ("survives", [], 1)
+    assert _verdict(tmp_path, "def test_a():\n    assert 1 == 2\n") == ("relation", ["test_a"], 1)
+    assert _verdict(tmp_path, "import nowhere_to_be_found\n")[0] == "crash"
+
+
+def test_a_hanging_suite_is_neither_a_kill_nor_a_survivor(tmp_path):
+    body = "import time\n\n\ndef test_a():\n    time.sleep(60)\n"
+    assert _verdict(tmp_path, body, limit=3.0) == ("hang", [], 0)
+    assert all("hang" not in row[4].values() for row in probe.MUTANTS.values())
+    assert probe.hang_limit(1.0) == probe.HANG_FLOOR and probe.hang_limit(100.0) == 1000.0
+
+
+def test_a_survivor_must_have_run_as_many_tests_as_the_baseline(monkeypatch):
+    mid = "M7_rates_swapped_everywhere"
+    sizes = iter([5] * len(probe.MUTANTS[mid][4]) + [4] * len(probe.MUTANTS[mid][4]))
+    monkeypatch.setattr(probe, "_run_suite", lambda *_args: ("survives", [], next(sizes)))
+    with pytest.raises(RuntimeError, match="executed 4 tests, the baseline 5"):
+        probe.probe([mid])
+
+
 # ------------------------------------------------------------------ R36: sharded probe in CI
 @pytest.mark.parametrize("n", [1, 2, 3, 4, 7])
 def test_shards_are_disjoint_and_cover_the_catalogue(n):
