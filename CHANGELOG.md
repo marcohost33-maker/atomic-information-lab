@@ -10,7 +10,7 @@ Changelog; versioning: SemVer.
   `docs/HYBRID_CONTEST_EXPLORATION.json`; registration `b9b597c`, results `docs/HYBRID_CONTEST_RESULTS.json` alone in `824e18f`.
   Control passed; H48 to H50 confirmed, H51 refuted (not against the rule). The first attempt at the run was lost to a restart
   of the machine before it had written anything (protocol, *Deviations*).
-- `scripts/hybrid_contest_supplement.py`: the rule against every cut-off on the noise level and against a constant "ahead";
+- `scripts/hybrid_contest_supplement.py`: the rule against the cut-offs on the noise level from that of R40 upwards and against a constant "ahead";
   fixed after the registration and before the results existed; holds for `N` = 32 and 128.
 - Findings N-80 to N-84 (FINDINGS section 15; "Not checked" is now section 16). H45 of R40 is not significant without the
   assumption of symmetry (exact sign test p = 0.180); its statement now rests on R41.

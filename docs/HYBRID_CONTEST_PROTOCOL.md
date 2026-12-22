@@ -318,9 +318,12 @@ and the same rules.
 
 No rule, seed, base setting, session count, level or line of the runner was changed.
 
-1. **The first attempt was lost.** The registered run was first started after the registration had been
-   pushed (2026-12-22T01:33:48Z). Before 05:50Z the machine it ran on was restarted. The results file is
-   written at the end only: there was none, the log was empty, and no figure had been seen. As laid down
+1. **The first attempt was lost.** The registered run was first started right after the registration had
+   been pushed (2026-12-22T01:33:48Z) and was still computing at 01:54:15Z. When it was looked at again, at
+   05:50:34Z, the machine had been up for less than a minute and the run was gone. When it stopped is not
+   known; an undisturbed run takes 56 minutes, so it was cut off well before that. The results file is written
+   at the end only: there was none, the log was empty, and no figure had been seen. This is the statement of the
+   one who ran it; git shows only that the registration was pushed before and the results after. As laid down
    under *If the run stops with an error*, the whole run was repeated with the same seed and the same
    rules. The cause lay outside the code, so there is no fixing commit; the repetition ran at the
    registration commit itself, from 2026-12-22T05:50:45Z to 2026-12-22T06:46:39Z.
@@ -332,8 +335,12 @@ No rule, seed, base setting, session count, level or line of the runner was chan
    baseline as well (45 of 55 base settings, p = 2.1e-6; 41 of 56, p = 6.9e-4). Beating the one cut-off frozen in R40
    is not yet information beyond the noise level. `scripts/hybrid_contest_supplement.py` therefore compares
    the rule with every noise cut-off `k * sqrt(N / 8)`, `k` = 1, 1.41, 2, 2.83, 4 and infinity ("always
-   ahead"); all cells this needs were part of the design. Its SHA-256 and the readings below were published
-   in the description of pull request 15 at 2026-12-22T05:56:39Z. It is no part of the registration and
+   ahead"); all cells this needs were part of the design. For an `N` it holds if every one of these sign tests has p
+   at most 0.025 and more positive than negative values; on the pilot settings it does for both (largest p 0.0013
+   and 0.019), which was known when it was fixed. Lower cut-offs (`k` below 1) are left out, because not all of
+   their cells were evaluated. Its SHA-256 and the readings below were published
+   in the description of pull request 15 at 2026-12-22T05:56:39Z (GitHub's time of that update); the script itself was
+   committed after the results. It is no part of the registration and
    changes no verdict.
 3. **Readings fixed at the same time.** "`E_N` carries information beyond the noise level" is said for an
    `N` only if the supplement holds for it. "Refuted" without *rejected against the rule* means not shown,
@@ -361,10 +368,11 @@ passed: 260 tests, none rejected, largest `|z|` 2.98.
 | H51 | 0.15 | REFUTED, not against the rule | 18 / 12 | 0.36 | 0.60 (0.41 to 0.77) | 2.0e-4 (-8.4e-5 to 3.3e-4) | 1.8e-4 |
 
 The stated probabilities expected 2.88 confirmations; their Brier score is 0.013 (0.092 would be expected if they
-were exactly right).
+were exactly right). The t-tests over base settings, reported without a verdict, give p = 1.5e-6, 2.3e-7, 3.1e-9 and
+0.046 for H48 to H51: for H51 the mean points towards the rule while the count of base settings does not settle it.
 
-**Supplement** (deviation 2; no part of the registration). The rule beats every cut-off on the noise level, for
-both numbers of particles:
+**Supplement** (deviation 2; no part of the registration). The rule beats every cut-off from the baseline of
+R40 upwards, for both numbers of particles:
 
 | Cut-off on the noise factor | `N` = 32: cells, positive / negative, p | `N` = 128: cells, positive / negative, p |
 |---|---|---|
@@ -375,12 +383,13 @@ both numbers of particles:
 
 For `N` = 128 the last two rows are the same comparison: no level of the design lies above those cut-offs. By the
 reading fixed before the run ended, `E_N` carries information beyond the noise level for `N` = 32 and for
-`N` = 128, on base settings outside the region of R38 and on the six levels of the design.
+`N` = 128, on base settings outside the region of R38 and on the six levels of the design. What was compared are
+cut-offs at or above `sqrt(N / 8)`; lower ones were not tested.
 
 **Reported without a prediction.**
 
 * Roles not tested, `N` = 128: `behind` 22 of 24 positive, p = 3.6e-5; `band` 16 of 24, p = 0.15.
-* At about equal run time (`optimal-96`, 0.0082 s per session; `discrete-32` 0.0083 s): contest 48 of 55 positive, p =
+* At about equal run time (`N` = 32 only; `optimal-96`, 0.0082 s per session; `discrete-32` 0.0083 s): contest 48 of 55 positive, p =
   1.3e-8; behind 29 of 31, p = 4.6e-7; band 26 of 30, p = 5.9e-5.
 * Slices of `E_N / N`, base settings in which the discrete filter is ahead: `N` = 32, `3/8` to `1/2` 14 of 21, to
   `9/16` 5 of 11, to `3/4` 8 of 25, above 0 of 24; `N` = 128: 12 of 18, 5 of 8, 5 of 15, 1 of 16.
@@ -394,6 +403,10 @@ base settings for `N` = 32 and in 42 of 55 for `N` = 128, about as often as the 
 and the baseline differ it is right in 30 of 64 (p = 0.71) and 38 of 64 (p = 0.17). With base settings split by reference readings, H48 has 26 of 28
 positive with them and 19 of 27 without (p = 0.052). Cell by cell (Holm over the evaluated cells per `N`) 101 of 207
 cells are decided for `N` = 32, four of them against the rule (`s09/x11.2`, `s24/x2.8`, `s29/x1.4`, `s57/x0.7`), and 12
-of 149 for `N` = 128, none against it. The threshold with the most cells on the right side lies near 0.436 `N` for
-`N` = 32 (184 of 207; `9 N / 16` has 179) and near 0.559 `N` for `N` = 128 (123 of 149; `9 N / 16` has 122): no reason to
-move it.
+of 149 for `N` = 128, none against it. Just above the threshold, from `9/16` to `3/4` of `N`, the rule is right in 17 of 25
+base settings for `N` = 32 (p = 0.11) and in 10 of 15 for `N` = 128 (p = 0.30), from `3/4` upwards in 24 of 24 and 15 of 16:
+the "behind" side is carried by the cells well above the threshold. The evaluated cells below `3/8` of `N` are all contest
+cells; there the rule is right in 38 of 38 and 36 of 38: the contest is won well below the threshold. In the behind cells the sampled filter saves in the mean
+1.6 % (`N` = 32) and 0.30 % (`N` = 128) of the score, at most 8.1 % in a single cell. The threshold with the most evaluated cells on the right side lies near 0.436 `N` for
+`N` = 32 (184 of 207; `9 N / 16` has 179) and near 0.559 `N` for `N` = 128 (123 of 149; `9 N / 16` has 122): a
+lower threshold is not shown to be better.

@@ -914,8 +914,9 @@ Mueller 2010, doi:10.1198/jbes.2009.08046) and `student_t_two_sided`.
 In R40 the rule beat the noise level alone only narrowly (H45, p = 0.016), with a test that assumes cluster values
 symmetric about zero. The exact sign test, which does not, gives p = 0.180 on the same fourteen values. R41 asks the
 question again, with that test, on 64 new base settings outside the region of R38, and only in cells where rule and
-baseline disagree or where the rule is suspected to fail. **Three of four predictions were confirmed, as stated beforehand:
-the rule carries information that the noise level does not; just below its own threshold it is not shown to be right.**
+baseline disagree or where the rule is suspected to fail. **Three of four predictions were confirmed, the fourth was refuted
+(stated beforehand at 0.15): the rule carries information that the noise level does not; close to its own threshold it is not
+shown to be right.**
 
 **Design** (`docs/HYBRID_CONTEST_PROTOCOL.md`, committed in `b9b597c` before the run; results
 `docs/HYBRID_CONTEST_RESULTS.json`; seed 4120261222; chain `r41`). `E_N` is measured in 60 pilot sessions per cell with their
@@ -931,18 +932,23 @@ filter (260 tests, none rejected) voids every verdict if it fails.
 | `N` = 32, `E_N` from `3 N / 8` to `9 N / 16` (H51) | 18 of 30 | 0.36 | refuted, not against the rule |
 
 * **Not only against one cut-off** (N-80). In the cells of H48 and H49 the rule nearly always says "ahead", and a constant
-  "ahead" does as well there; these two tests alone show only that the cut-off of R40 is too low in these cells. A supplement, fixed after the registration but before the results existed, compares the rule with every cut-off on the
-  noise level and with the constant answer; the rule wins each comparison for both `N` (largest p 0.0013).
+  "ahead" does as well there; these two tests alone show only that the cut-off of R40 is too low in these cells. A
+  supplement, fixed after the registration but before the results existed, compares the rule with the cut-offs on the noise
+  level from that of R40 upwards and with the constant answer; the rule wins each comparison for both `N` (largest p 0.0013). Lower cut-offs were not tested.
 * **At equal run time** (N-83, not registered). Against `optimal-96`, as slow as `discrete-32` here, the rule is right in 48 of
   55, 29 of 31 and 26 of 30 base settings for the three roles of `N` = 32.
 * **Small gains** (N-84). Following the rule instead of the baseline saves 0.68 % (`N` = 32) and 0.18 % (`N` = 128) of the Brier
-  score in the cells where they disagree.
+  score in the cells where they disagree. Where the rule says "behind", the sampled filter saves 1.6 % and 0.30 % in the mean, at
+  most 8.1 % in a single cell (post hoc).
 
-**What follows for use.** Average `trace.ess` over the readings and compare it with 9/16 of `N`: above, take the sampled filter
-with four times the particles; clearly below, keep the discrete one. Between 3/8 and 9/16 of `N` neither is shown to be
-better, unless run time counts: there the discrete filter was ahead of the sampled one of equal run time. A predictor
-built from noise, switching rates and drift together was not tried. New in the package: `median_interval` and
-`share_interval` (Clopper-Pearson).
+**What follows for use.** Average `trace.ess` over the readings (R41 also averaged over 60 sessions; a single session was not
+tested) and divide by `N`. From about 3/4 upwards take the sampled filter with four times the particles: it was ahead in 24 of
+24 (`N` = 32) and 15 of 16 (`N` = 128) base settings. Between 3/8 and 3/4 neither filter is shown to be better slice by slice;
+9/16 is the cut that was tested, not a boundary. Below 3/8 keep the discrete filter, also at noise levels at which the noise
+alone would speak against it: there it was ahead in 38 of 38 and 36 of 38 base settings. These zones were read off after the
+run (post hoc). At equal run time, tested for `N` = 32 only and not registered, the discrete
+filter was ahead in 26 of 30 base settings between 3/8 and 9/16. A predictor built from noise, switching rates and drift
+together was not tried. New in the package: `median_interval` and `share_interval` (Clopper-Pearson).
 
 ## How it is verified
 
@@ -1141,8 +1147,8 @@ Run the tests: `python -m pip install pytest && python -m pytest`.
   rule of thumb of R39 was fitted on the former. R40 carries it to twenty further base settings, ten
   outside that region, and to `N` = 32 and 128, scored against the simulated bit: confirmed pooled
   over base settings, with two exceptions among decided cells and differences of at most about 1.4 %
-  of the Brier score. R41 adds 64 base settings outside that region: the rule beats every cut-off on the noise level, but
-  between 3/8 and 9/16 of `N` it is not shown to be right. Retention limits (`solve_retention`) cover one limit on the stored bit; no
+  of the Brier score. R41 adds 64 base settings outside that region: the rule beats every cut-off on the noise level from
+  that of R40 upwards (lower ones were not tested), but between 3/8 and 3/4 of `N` it is not shown to be right slice by slice. Retention limits (`solve_retention`) cover one limit on the stored bit; no
   limits on energy or step counts.
 * Rates and back-action large enough to overflow floating point are rejected
   (`ValueError`), never silently clipped.
@@ -1167,7 +1173,7 @@ From section 13.1 of the R1–R12 report (2026-10-18):
 | R29-03 | Pareto list in `design_search` instead of a single D-optimal winner | **done** (`design_pareto`, Fisher spectrum on every report; findings N-33, N-34; same-family, cross-family review pending) |
 | R29 / P1 | Profile likelihood for practical identifiability (Raue et al. 2009, doi:10.1093/bioinformatics/btp358) | **done** (`likelihood_profile.py`: expected-data profiles, observed-data LR intervals; LR coverage measured pre-registered; findings N-36–N-45; same-family) |
 | R13 / P0 | Gaussian filter + STOP + two-step look-ahead, fixed reference plan as baseline | **done** (`gaussian.py`: exact open-loop optimum with STOP, rational batch oracle; pre-registered grid G1–G6, G4 refuted; findings N-47–N-51 incl. self-review R34b; cross-family review by Codex on PR #8: P2 fixed as N-52/N-53 in R35/R35b, P1 reproduced as a squash artefact, gate kept fail-closed) |
-| R14 / P1 | RBPF/SMC for long sequences; session-paired preregistration | **done, model-internal** (`hybrid.py`: exact mixture filter as short-sequence reference with its own oracle, three Rao-Blackwellised particle filters; `paired.py`: session-paired intervals, Holm, predictive check; campaigns H1–H16 pre-registered, all confirmed, none blind; chain `r37`; findings N-54–N-61; same-family; automated cross-family code review of pull request #11 by Codex at `d38da23`: no findings -- a review of the diff, not of the statistics). **Blind follow-up R38**: twelve settings drawn by rule, H17–H29 pre-registered with stated probabilities, nine confirmed, four refuted (the discrete filter's advantage at comparable cost is not uniform and reverses in one setting); chain `r38`; findings N-62–N-68; same-family. **Noise ladder R39**: eight new settings at five noise levels, H30–H41 pre-registered with stated probabilities and thresholds fitted on the settings of R38, twelve confirmed (noise alone reverses the order at comparable cost in most settings; the filter's own effective number of components tells the side); chain `r39`; findings N-69–N-74; same-family; partial cross-family review of protocol and results (2026-12-09): no verdict changed, one restriction on what the verdicts against the reference may be generalised to (NR-01). **Transfer test R40**: twenty new base settings (ten outside the region of R38) at six noise levels, `N` = 32 and 128, Brier scores against the simulated bit with a positive control, the base setting as the unit (exact sign-flip tests); H42–H47 pre-registered with stated probabilities, six confirmed (the rule of R39 transfers pooled over base settings and beats the noise level alone narrowly; two decided cells contradict it; not shown stratum by stratum outside the region); chain `r40`; findings N-75–N-79; same-family. **Contest R41**: 64 new base settings outside the region of R38, evaluated only where rule and noise level disagree or the rule is suspected to fail, exact sign tests; H48–H51 pre-registered with stated probabilities, three confirmed, one refuted (the rule beats every cut-off on the noise level; just below its threshold it is not shown to be right); chain `r41`; findings N-80–N-84; same-family |
+| R14 / P1 | RBPF/SMC for long sequences; session-paired preregistration | **done, model-internal** (`hybrid.py`: exact mixture filter as short-sequence reference with its own oracle, three Rao-Blackwellised particle filters; `paired.py`: session-paired intervals, Holm, predictive check; campaigns H1–H16 pre-registered, all confirmed, none blind; chain `r37`; findings N-54–N-61; same-family; automated cross-family code review of pull request #11 by Codex at `d38da23`: no findings -- a review of the diff, not of the statistics). **Blind follow-up R38**: twelve settings drawn by rule, H17–H29 pre-registered with stated probabilities, nine confirmed, four refuted (the discrete filter's advantage at comparable cost is not uniform and reverses in one setting); chain `r38`; findings N-62–N-68; same-family. **Noise ladder R39**: eight new settings at five noise levels, H30–H41 pre-registered with stated probabilities and thresholds fitted on the settings of R38, twelve confirmed (noise alone reverses the order at comparable cost in most settings; the filter's own effective number of components tells the side); chain `r39`; findings N-69–N-74; same-family; partial cross-family review of protocol and results (2026-12-09): no verdict changed, one restriction on what the verdicts against the reference may be generalised to (NR-01). **Transfer test R40**: twenty new base settings (ten outside the region of R38) at six noise levels, `N` = 32 and 128, Brier scores against the simulated bit with a positive control, the base setting as the unit (exact sign-flip tests); H42–H47 pre-registered with stated probabilities, six confirmed (the rule of R39 transfers pooled over base settings and beats the noise level alone narrowly; two decided cells contradict it; not shown stratum by stratum outside the region); chain `r40`; findings N-75–N-79; same-family. **Contest R41**: 64 new base settings outside the region of R38, evaluated only where rule and noise level disagree or the rule is suspected to fail, exact sign tests; H48–H51 pre-registered with stated probabilities, three confirmed, one refuted (the rule beats every cut-off on the noise level from that of R40 upwards; close to its threshold it is not shown to be right); chain `r41`; findings N-80–N-84; same-family |
 | R15 / P2 | Laboratory integration (STM/AFM raw data); Hexa-NTK / CodeFactory adapters | open, outside this repository |
 
 ## History

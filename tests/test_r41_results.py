@@ -653,12 +653,87 @@ def test_post_hoc_figures():
         (128, "all"): (38, 26),
     }
     assert [f"{constant[n, 'all'][2]:.2f}" for n in (32, 128)] == ["0.71", "0.17"]
+    for text in (protocol, findings):
+        assert all(x in text for x in ("47 of 55", "42 of 55", "30 of 64", "38 of 64", "0.71", "0.17"))
     assert "120 of 127 and 87 of 98 cells" in findings
     for n, want in ((32, (120, 127)), (128, (87, 98))):
         rows = [
             c["pilot_ess"] / n < 9 / 16 for c in r["campaigns"]["E"]["cells"] if c["n"] == n and c["roles"]["contest"]
         ]
         assert (sum(rows), len(rows)) == want
+
+
+def test_the_zones_of_the_advice_and_the_size_on_the_behind_side():
+    r = _stored()
+    protocol, findings, readme = _texts()
+    cells = r["campaigns"]["E"]["cells"]
+    zones: dict[tuple[int, str], tuple[int, int, float]] = {}
+    for n in (32, 128):
+        for name, low, high, side in (("low", 0, 3 / 8, 1), ("just above", 9 / 16, 3 / 4, -1), ("high", 3 / 4, 99, -1)):
+            groups: dict[int, list[float]] = {}
+            for c in cells:
+                if c["n"] == n and low <= c["pilot_ess"] / n < high:
+                    assert name != "low" or c["roles"]["contest"]
+                    groups.setdefault(c["base"], []).append(side * c["pairs"]["rule"]["difference"])
+            zones[n, name] = _counts({b: fsum(v) for b, v in groups.items()})
+    said = {k: f"{v[0]} of {v[0] + v[1]}" for k, v in zones.items()}
+    assert [f"{zones[n, 'just above'][2]:.2f}" for n in (32, 128)] == ["0.11", "0.30"]
+    for text in (protocol, findings, readme):
+        assert f"{said[32, 'low']} and {said[128, 'low']}" in text
+        assert said[32, "high"] in text and said[128, "high"] in text
+    for text in (protocol, findings):
+        assert said[32, "just above"] in text and said[128, "just above"] in text and "0.11" in text and "0.30" in text
+    saved = {n: [] for n in (32, 128)}
+    for c in cells:
+        if c["roles"]["behind"]:
+            saved[c["n"]].append(-c["pairs"]["rule"]["difference"] / c["cells"][f"discrete-{c['n']}"]["brier"])
+    mean = {n: 100 * fsum(v) / len(v) for n, v in saved.items()}
+    assert (f"{mean[32]:.1f}", f"{mean[128]:.2f}") == ("1.6", "0.30")
+    assert f"{100 * max(saved[32] + saved[128]):.1f}" == "8.1"
+    for text in (protocol, findings, readme):
+        assert "1.6 %" in text and "0.30 %" in text and "8.1 %" in text
+    contest = {n: [c for c in cells if c["n"] == n and c["roles"]["contest"]] for n in (32, 128)}
+    assert (len(contest[32]), len(contest[128])) == (127, 98)
+    # the two filters of the contest cells are decided within the family of all evaluated cells per N
+    for n, want in ((32, 45), (128, 1)):
+        mine = [c for c in cells if c["n"] == n]
+        out = _holm([Fraction(c["pairs"]["rule"]["p_value"]) for c in mine], Fraction(1, 20))
+        assert sum(x and c["roles"]["contest"] for c, x in zip(mine, out, strict=True)) == want
+    t = [r["predictions"][h]["t_test"]["p_value"] for h in TESTS]
+    assert "p = 1.5e-6, 2.3e-7, 3.1e-9 and 0.046" in protocol
+    assert [f"{x:.2g}" for x in t] == ["1.5e-06", "2.3e-07", "3.1e-09", "0.046"]
+
+
+def test_lower_cut_offs_were_not_all_evaluated():
+    """Why the supplement starts at the baseline of R40: below it, cells of the comparison are missing."""
+    r = _stored()
+    ran = {(c["n"], c["base"], c["level"]) for c in r["campaigns"]["E"]["cells"]}
+    for n in (32, 128):
+        differ = [
+            (n, c["base"], c["level"]) in ran
+            for c in r["campaigns"]["P"]["cells"]
+            if (c["ess"][str(n)] * 16 < 9 * n) != (c["noise_factor"] ** 2 * 32 < n)
+        ]
+        assert 0 < sum(differ) < len(differ)
+    assert "lower ones were not tested" in _texts()[0] and "lower ones were not tested" in _texts()[1]
+    assert "Lower cut-offs were not tested" in _texts()[2]
+
+
+def test_pilot_figures_quoted_in_the_deviations():
+    r = json.loads((ROOT / "docs/HYBRID_CONTEST_EXPLORATION.json").read_text(encoding="utf-8"))
+    text = _flat(PROTOCOL, "\n## Deviations", "\n## Outcome")
+    got = _load("hybrid_contest_supplement").supplement(r)["particles"]
+    assert [got[n]["rule_beats_every_cut_off"] for n in ("32", "128")] == [True, True]
+    assert "(largest p 0.0013 and 0.019)" in text
+    assert [f"{got[n]['largest_p_value']:.2g}" for n in ("32", "128")] == ["0.0013", "0.019"]
+    for n, ahead, won in ((32, (135, 140), (45, 10)), (128, (93, 101), (41, 15))):
+        contest = [c for c in r["campaigns"]["E"]["cells"] if c["n"] == n and c["roles"]["contest"]]
+        assert (sum(c["pilot_ess"] / n < 9 / 16 for c in contest), len(contest)) == ahead
+        groups: dict[int, list[float]] = {}
+        for c in contest:
+            groups.setdefault(c["base"], []).append(c["pairs"]["rule"]["difference"])
+        assert _counts({b: fsum(v) for b, v in groups.items()})[:2] == won
+        assert f"{ahead[0]} of {ahead[1]}" in text and f"{won[0]} of {sum(won)}" in text
 
 
 def test_the_reading_of_r40_without_symmetry():

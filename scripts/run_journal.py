@@ -2,7 +2,7 @@
 
 The first attempt at the registered R41 run was lost when its machine restarted: the runner held
 every finished unit in memory and wrote one file at the very end. Nothing was biased by that (no
-figure had been written), but hours of computation were gone. This module is for the *next* runners;
+figure had been written), but the computation was gone. This module is for the *next* runners;
 ``scripts/hybrid_contest.py`` was registered without it and stays as registered.
 
 ``run_journalled(fn, work, path, identity, jobs)`` is ``[fn(job) for job in work]`` with three
