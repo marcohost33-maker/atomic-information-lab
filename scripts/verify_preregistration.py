@@ -463,6 +463,115 @@ def _c5_r40(proto_pre: str | None, results_text: str | None) -> dict:
     }
 
 
+R41_ROWS = {
+    "base_seed": ("base seed", int),
+    "bases": ("base settings", int),
+    "anchored": ("base settings with reference readings", int),
+    "levels": ("noise levels", _levels),
+    "sessions_p": ("sessions campaign P, per cell", int),
+    "sessions_e32": ("sessions campaign E for N = 32, per selected cell", int),
+    "sessions_e128": ("sessions campaign E for N = 128, per selected cell", int),
+    "sessions_s": ("sessions campaign S, per cell", int),
+    "readings_short": ("readings short plan", int),
+    "readings_long": ("readings long plan", int),
+    "design_digest": ("design digest", str),
+}
+
+
+def r41_protocol_setting(text: str) -> dict:
+    """Seed, base settings, noise levels, session counts, plan lengths and design digest of the R41 protocol."""
+    return _setting_rows(text, R41_ROWS)
+
+
+def _r41_selection(pilot_cells: list[dict]) -> list:
+    """The (N, base setting, level) that campaign E has to hold, from the pilot values alone.
+
+    Written again from the protocol: rule ``E < 9 N / 16`` against baseline ``factor < sqrt(N / 8)``
+    (contest), rule side "behind", or ``3 N / 8 <= E < 9 N / 16`` (band).
+    """
+    out = []
+    for n in (32, 128):
+        for c in pilot_cells:
+            share = c["ess"][str(n)] / n
+            ahead, baseline = share < 9 / 16, c["noise_factor"] ** 2 < n / 8
+            if ahead != baseline or not ahead or share >= 3 / 8:
+                out.append([n, c["base"], c["level"]])
+    return sorted(out)
+
+
+def r41_results_setting(results: dict) -> dict:
+    """The R41 quantities as recorded, digest and selection recomputed, and what each campaign ran."""
+    st, camp = results["setting"], results["campaigns"]
+    bases, levels = st["bases"], st["levels"]
+    design = {"levels": levels, "bases": bases}
+    recomputed = hashlib.sha256(json.dumps(design, sort_keys=True, separators=(",", ":")).encode()).hexdigest()
+    p_cells, e_cells, s_cells = (camp[c]["cells"] for c in "PES")
+    return {
+        "base_seed": st["base_seed"],
+        "bases": len(bases),
+        "anchored": sum(bool(b["anchored"]) for b in bases),
+        "levels": levels,
+        "sessions_p": st["sessions"]["P"],
+        "sessions_e32": st["sessions"]["E32"],
+        "sessions_e128": st["sessions"]["E128"],
+        "sessions_s": st["sessions"]["S"],
+        "readings_short": st["readings"]["short"],
+        "readings_long": st["readings"]["long"],
+        "design_digest": st["design_digest"],
+        "recomputed_digest": recomputed,
+        "scale": st["scale"],
+        "grid": sorted([b["index"], level] for b in bases for level in range(len(levels))),
+        "ran_cells": {
+            "P": sorted([c["base"], c["level"]] for c in p_cells),
+            "S": sorted([c["base"], c["level"]] for c in s_cells),
+        },
+        "selected": _r41_selection(p_cells),
+        "evaluated": sorted([c["n"], c["base"], c["level"]] for c in e_cells),
+        "ran_noise": sorted({(c["level"], c["noise_factor"]) for c in (*p_cells, *e_cells, *s_cells)}),
+        "ran_sessions": {
+            "P": sorted({c["sessions"] for c in p_cells}),
+            "E32": sorted({c["sessions"] for c in e_cells if c["n"] == 32}),
+            "E128": sorted({c["sessions"] for c in e_cells if c["n"] == 128}),
+            "S": sorted({c["sessions"] for c in s_cells}),
+        },
+        "plan_lengths": [
+            sorted({len(b["short_plan"]) for b in bases}),
+            sorted({len(b["long_cycle"]) for b in bases}),
+        ],
+        "strata": sorted({b["stratum"] for b in bases}),
+        "predictions": sorted(results["predictions"], key=lambda k: int(k[1:])),
+    }
+
+
+def _c5_r41(proto_pre: str | None, results_text: str | None) -> dict:
+    want = r41_protocol_setting(proto_pre or "")
+    got = r41_results_setting(json.loads(results_text or "{}"))
+    return {
+        "pass": all(got[k] == v for k, v in want.items())
+        and got["recomputed_digest"] == want["design_digest"]
+        and got["scale"] == 1.0
+        and len(got["grid"]) == want["bases"] * len(want["levels"])
+        and got["ran_cells"]["P"] == got["grid"]
+        and got["ran_cells"]["S"] == [[i, i % len(want["levels"])] for i in range(want["bases"])]
+        and got["evaluated"] == got["selected"]
+        and got["ran_noise"] == list(enumerate(want["levels"]))
+        and got["ran_sessions"]
+        == {
+            "P": [want["sessions_p"]],
+            "E32": [want["sessions_e32"]],
+            "E128": [want["sessions_e128"]],
+            "S": [want["sessions_s"]],
+        }
+        and got["plan_lengths"][0] == [want["readings_short"]]
+        and len(got["plan_lengths"][1]) == 1
+        and want["readings_long"] % got["plan_lengths"][1][0] == 0
+        and got["strata"] == ["outside"]
+        and got["predictions"] == [f"H{i}" for i in range(48, 52)],
+        "protocol": want,
+        "results": got,
+    }
+
+
 def _c5_r39(proto_pre: str | None, results_text: str | None) -> dict:
     want = r39_protocol_setting(proto_pre or "")
     got = r39_results_setting(json.loads(results_text or "{}"))
