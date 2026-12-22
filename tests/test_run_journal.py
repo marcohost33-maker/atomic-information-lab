@@ -202,3 +202,24 @@ def test_write_atomic_replaces_whole_files_and_keeps_line_ends(tmp_path, monkeyp
     with pytest.raises(OSError):
         rj.write_atomic(path, "new\n")
     assert path.read_bytes() == b"old\n"
+
+
+def test_a_unit_with_another_order_of_its_keys_is_other_work(tmp_path):
+    """``fn`` may iterate over a unit, so the order of its keys can change a result (Codex on pull request 15)."""
+    path = tmp_path / "j"
+    assert rj.run_journalled(list, [{"fast": 1, "precise": 2}], path, IDENTITY) == [["fast", "precise"]]
+    with pytest.raises(rj.JournalError, match="work_digest"):
+        rj.run_journalled(list, [{"precise": 2, "fast": 1}], path, IDENTITY)
+
+
+def test_units_whose_keys_json_would_turn_into_strings_are_refused(tmp_path):
+    path = tmp_path / "j"
+    with pytest.raises(ValueError, match="string keys"):
+        rj.run_journalled(list, [{1: "a"}], path, IDENTITY)
+    assert not path.exists()
+
+
+def test_the_order_of_the_identity_does_not_matter(tmp_path):
+    path = tmp_path / "j"
+    first = rj.run_journalled(unit, WORK, path, {"seed": 1, "code": "a"})
+    assert rj.run_journalled(unit, WORK, path, {"code": "a", "seed": 1}) == first

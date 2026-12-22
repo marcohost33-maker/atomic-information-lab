@@ -15,7 +15,8 @@ additions:
   its own seed (``paired.stream_seed``): no generator state crosses a unit, so there is none to save,
 * a journal whose ``identity`` or ``work`` differs is refused. ``identity`` must name everything
   that can change a number: seeds, session counts, digests of the runner and of the library, the
-  Python version. A unit computed by other code must never be mixed in silently.
+  Python version. A unit computed by other code must never be mixed in silently. The order of the keys
+  counts in ``work`` (``fn`` may iterate over a unit), not in ``identity``; tuples count as lists.
 
 Every result passes through JSON once, whether it was just computed or read back, so both routes give
 the same types (tuples become lists) and the same floats (``repr`` round-trips binary64 exactly).
@@ -62,11 +63,11 @@ def _string_keys(value: Any) -> bool:
     return True
 
 
-def _canonical(result: Any) -> str:
-    """JSON text of a result; refuses what would come back as something else."""
-    if not _string_keys(result):
-        raise ValueError("a journalled result needs string keys: JSON would turn others into strings")
-    return json.dumps(result, separators=(",", ":"), allow_nan=False)  # keeps the order of the keys
+def _canonical(value: Any) -> str:
+    """JSON text of a unit or a result; refuses what would come back as something else."""
+    if not _string_keys(value):
+        raise ValueError("journalled units and results need string keys: JSON would turn others into strings")
+    return json.dumps(value, separators=(",", ":"), allow_nan=False)  # keeps the order of the keys
 
 
 def _line(body: str) -> bytes:
@@ -88,7 +89,7 @@ def _header(work: Sequence[Any], identity: Mapping[str, Any]) -> dict:
         "schema": SCHEMA,
         "identity": json.loads(_dumps(identity)),
         "units": len(work),
-        "work_digest": _digest(_dumps(list(work))),
+        "work_digest": _digest(_canonical(list(work))),  # ordered: fn may iterate over a unit
     }
 
 
