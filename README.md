@@ -945,7 +945,7 @@ Mueller 2010, doi:10.1198/jbes.2009.08046) and `student_t_two_sided`.
   the only check that sees a consistent transcription error such as swapped
   rates.
 * **Reproducible mutation probe** (`scripts/mutation_probe.py`, four sharded CI jobs balanced by measured suite cost, `--shard K/N`):
-  95 mutants (model, planner, retention, identifiability, estimator, profile likelihood, the
+  99 mutants (model, planner, retention, identifiability, estimator, profile likelihood, the
   Gaussian line, the hybrid line, the session-paired statistics and the cluster-level tests; the
   count is pinned by a test) are applied to a copy of `src/`; each
   suite's verdict (`relation`, `guard`, `survives`) is compared with the

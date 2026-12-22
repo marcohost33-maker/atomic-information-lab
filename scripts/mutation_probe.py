@@ -61,6 +61,7 @@ RATIO = "tests/test_r38_ratio.py"
 TOOLS = "tests/test_r39_tools.py"
 ESS = "tests/test_r39_ess.py"
 CLUSTER = "tests/test_r40_tools.py"
+FREE = "tests/test_r41_tools.py"
 
 # id: (file, old, new, what it breaks, {suite: expected verdict})
 MUTANTS = {
@@ -743,6 +744,34 @@ MUTANTS = {
         "the Student tail evaluates I_x(1/2, df/2) instead of I_x(df/2, 1/2)",
         {CLUSTER: "relation"},
     ),
+    "M96_median_interval_one_tail": (
+        PAIRED_FILE,
+        "        if 2 * tail / 2**n > 1.0 - confidence:",
+        "        if tail / 2**n > 1.0 - confidence:",
+        "the median interval spends the whole error probability on one side: too narrow",
+        {FREE: "relation"},
+    ),
+    "M97_median_interval_rank_off_by_one": (
+        PAIRED_FILE,
+        "    return MedianInterval(n, middle, xs[r - 1], xs[n - r], 1.0 - miss, confidence)",
+        "    return MedianInterval(n, middle, xs[r], xs[n - r - 1], 1.0 - miss, confidence)",
+        "the median interval takes the next inner order statistics and still reports the outer coverage",
+        {FREE: "relation"},
+    ),
+    "M98_share_interval_one_sided_level": (
+        PAIRED_FILE,
+        "    half = (1.0 - confidence) / 2.0\n    low = 0.0",
+        "    half = 1.0 - confidence\n    low = 0.0",
+        "each end of the share interval uses the full error probability",
+        {FREE: "relation"},
+    ),
+    "M99_share_interval_upper_end_without_shift": (
+        PAIRED_FILE,
+        "_beta_quantile(successes + 1, n - successes, 1.0 - half)",
+        "_beta_quantile(successes, n - successes + 1, 1.0 - half)",
+        "the upper end uses the beta parameters of the lower end (an equal-tailed interval that is too short)",
+        {FREE: "relation"},
+    ),
 }
 # Rough wall time of one run of each suite in seconds (Linux, Python 3.13, measured 2026-11-30).
 # Only used to balance shards; a wrong figure costs balance, never coverage. A suite missing here
@@ -766,6 +795,7 @@ SUITE_COST = {
     TOOLS: 0.3,
     ESS: 0.3,
     CLUSTER: 1.2,
+    FREE: 0.8,
 }
 
 

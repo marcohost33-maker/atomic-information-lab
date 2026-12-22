@@ -5,6 +5,13 @@ Changelog; versioning: SemVer.
 
 ## [Unreleased]
 
+### Added -- R41: cluster statistics that need no symmetry
+- `paired.median_interval` (order-statistic interval for a median, exact coverage) and
+  `paired.share_interval` (Clopper-Pearson). The module text states what `sign_flip_test` assumes:
+  values with mean zero that are not symmetric about zero are rejected at the nominal 5 % level with
+  probability 0.124 in an exactly computed example of twenty clusters (raised by the cross-family
+  reviews; `tests/test_r41_tools.py`), while the sign test keeps its level. Mutants M96-M99 (99 in total).
+
 ### Added -- R40: transfer test of the self-diagnosis rule (twenty new base settings, scored against the simulated bit)
 - Pre-registered run: `docs/HYBRID_TRANSFER_PROTOCOL.md`, `scripts/hybrid_transfer.py`,
   `tests/test_r40_runner.py` and the exploration on pilot base settings
