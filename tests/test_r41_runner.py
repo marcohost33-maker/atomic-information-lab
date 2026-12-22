@@ -183,7 +183,9 @@ def test_selection_agrees_with_the_verifiers_own_and_drops_cells_without_a_role(
             )
     chosen = hc.select(pilot)
     verifier = _load("verify_preregistration")
-    assert sorted([n, *key] for n in chosen for key in chosen[n]) == verifier._r41_selection(pilot)
+    again = verifier._r41_selection(pilot)
+    assert sorted([n, *key] for n in chosen for key in chosen[n]) == [row[:3] for row in again]
+    assert all(chosen[n][base, level] == roles for n, base, level, _ess, roles in again)
     assert 0 < len(chosen[32]) < 24 and 0 < len(chosen[128]) < 24
     assert (0, 0) not in chosen[32]  # rule and baseline both say "ahead", far below the threshold
     assert (0, 5) in chosen[32] and chosen[32][0, 5]["contest"]

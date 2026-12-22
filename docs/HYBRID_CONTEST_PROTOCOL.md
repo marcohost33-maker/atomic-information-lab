@@ -316,4 +316,84 @@ and the same rules.
 
 ## Deviations
 
-None yet.
+No rule, seed, base setting, session count, level or line of the runner was changed.
+
+1. **The first attempt was lost.** The registered run was first started after the registration had been
+   pushed (2026-12-22T01:33:48Z). Before 05:50Z the machine it ran on was restarted. The results file is
+   written at the end only: there was none, the log was empty, and no figure had been seen. As laid down
+   under *If the run stops with an error*, the whole run was repeated with the same seed and the same
+   rules. The cause lay outside the code, so there is no fixing commit; the repetition ran at the
+   registration commit itself, from 2026-12-22T05:50:45Z to 2026-12-22T06:46:39Z.
+2. **A supplement fixed after the registration and before the results existed.** While the repetition was
+   computing, an independent reading of the registered code (same model family, read-only, without access to
+   the run) found that a confirmed H48 or H49 says less than *What the outcomes would mean* gives it. On the
+   pilot settings rule and baseline disagree almost only where the rule says "ahead" (135 of 140 cells for
+   `N` = 32, 93 of 101 for `N` = 128), and in these cells the constant answer "always ahead" beats the
+   baseline as well (45 of 55 base settings, p = 2.1e-6; 41 of 56, p = 6.9e-4). Beating the one cut-off frozen in R40
+   is not yet information beyond the noise level. `scripts/hybrid_contest_supplement.py` therefore compares
+   the rule with every noise cut-off `k * sqrt(N / 8)`, `k` = 1, 1.41, 2, 2.83, 4 and infinity ("always
+   ahead"); all cells this needs were part of the design. Its SHA-256 and the readings below were published
+   in the description of pull request 15 at 2026-12-22T05:56:39Z. It is no part of the registration and
+   changes no verdict.
+3. **Readings fixed at the same time.** "`E_N` carries information beyond the noise level" is said for an
+   `N` only if the supplement holds for it. "Refuted" without *rejected against the rule* means not shown,
+   not shown to be false; this replaces "withdrawn" in *What the outcomes would mean*, which contradicted
+   the *Limits*. H48 to H50 confirmed with H51 refuted, not against the rule: the rule stands, its accuracy
+   between `3 N / 8` and `9 N / 16` is open.
+4. **Three places where text and runner say different things**, found by the same reading; none can change a
+   verdict. The runner reports *rejected against the rule* only with at least eight non-zero values, the text
+   names no minimum there. "How often the rule side would change between pilot and evaluation" is counted over
+   the evaluated cells only, so a change in a cell that was not selected stays unseen. "About 0.8" for the
+   share H51 needs is a little high: with 26 base settings 19 positive ones (0.73) are enough if the other
+   three tests are rejected, 20 (0.77) in any case.
+
+## Outcome (appended 2026-12-22, after the run; the rules above are unchanged)
+
+Run at the registration commit `b9b597c` in a clean worktree, 2026-12-22T05:50:45Z to 06:46:39Z (56 minutes on
+four cores, 223 CPU-minutes); results committed alone in `824e18f` and pushed at 06:48:00Z. The positive control
+passed: 260 tests, none rejected, largest `|z|` 2.98.
+
+| ID | Stated | Verdict | Base settings positive / negative | p | Share (95 %) | Median (order-statistic interval) | Mean |
+|---|---|---|---|---|---|---|---|
+| H48 | 0.95 | CONFIRMED | 45 / 10 | 2.1e-6 | 0.82 (0.69 to 0.91) | 2.0e-4 (1.3e-4 to 3.1e-4) | 3.1e-4 |
+| H49 | 0.85 | CONFIRMED | 46 / 9 | 4.3e-7 | 0.84 (0.71 to 0.92) | 8.9e-5 (5.3e-5 to 1.3e-4) | 1.2e-4 |
+| H50 | 0.93 | CONFIRMED | 31 / 0 | 9.3e-10 | 1.00 (0.89 to 1.00) | 2.1e-3 (1.1e-3 to 2.6e-3) | 2.2e-3 |
+| H51 | 0.15 | REFUTED, not against the rule | 18 / 12 | 0.36 | 0.60 (0.41 to 0.77) | 2.0e-4 (-8.4e-5 to 3.3e-4) | 1.8e-4 |
+
+The stated probabilities expected 2.88 confirmations; their Brier score is 0.013 (0.092 would be expected if they
+were exactly right).
+
+**Supplement** (deviation 2; no part of the registration). The rule beats every cut-off on the noise level, for
+both numbers of particles:
+
+| Cut-off on the noise factor | `N` = 32: cells, positive / negative, p | `N` = 128: cells, positive / negative, p |
+|---|---|---|
+| `sqrt(N / 8)` (the baseline of R40) | 127, 45 / 10, 2.1e-6 | 98, 46 / 9, 4.3e-7 |
+| 1.41 and 2 times that (the same cells) | 93, 41 / 12, 8.2e-5 | 68, 41 / 16, 0.0013 |
+| 2.83 and 4 times that (the same cells) | 81, 49 / 10, 2.7e-7 | 52, 22 / 2, 3.6e-5 |
+| none: always "ahead" | 79, 31 / 0, 9.3e-10 | 52, 22 / 2, 3.6e-5 |
+
+For `N` = 128 the last two rows are the same comparison: no level of the design lies above those cut-offs. By the
+reading fixed before the run ended, `E_N` carries information beyond the noise level for `N` = 32 and for
+`N` = 128, on base settings outside the region of R38 and on the six levels of the design.
+
+**Reported without a prediction.**
+
+* Roles not tested, `N` = 128: `behind` 22 of 24 positive, p = 3.6e-5; `band` 16 of 24, p = 0.15.
+* At about equal run time (`optimal-96`, 0.0082 s per session; `discrete-32` 0.0083 s): contest 48 of 55 positive, p =
+  1.3e-8; behind 29 of 31, p = 4.6e-7; band 26 of 30, p = 5.9e-5.
+* Slices of `E_N / N`, base settings in which the discrete filter is ahead: `N` = 32, `3/8` to `1/2` 14 of 21, to
+  `9/16` 5 of 11, to `3/4` 8 of 25, above 0 of 24; `N` = 128: 12 of 18, 5 of 8, 5 of 15, 1 of 16.
+* Gain of the rule over the baseline: per contest cell 3.4e-4 (0.68 % of the score) for `N` = 32 and 1.2e-4
+  (0.18 %) for `N` = 128; over the whole grid 1.1e-4 and 3.0e-5 per cell.
+* Between pilot and evaluation the rule side changes in 4 of 207 (`N` = 32) and 6 of 149 (`N` = 128) evaluated
+  cells; the largest relative difference of `E_N` is 0.40.
+
+**Post hoc** (computed after the verdicts were known). In the contest cells the constant answer "ahead" is right in 47 of 55
+base settings for `N` = 32 and in 42 of 55 for `N` = 128, about as often as the rule; over all cells in which the constant
+and the baseline differ it is right in 30 of 64 (p = 0.71) and 38 of 64 (p = 0.17). With base settings split by reference readings, H48 has 26 of 28
+positive with them and 19 of 27 without (p = 0.052). Cell by cell (Holm over the evaluated cells per `N`) 101 of 207
+cells are decided for `N` = 32, four of them against the rule (`s09/x11.2`, `s24/x2.8`, `s29/x1.4`, `s57/x0.7`), and 12
+of 149 for `N` = 128, none against it. The threshold with the most cells on the right side lies near 0.436 `N` for
+`N` = 32 (184 of 207; `9 N / 16` has 179) and near 0.559 `N` for `N` = 128 (123 of 149; `9 N / 16` has 122): no reason to
+move it.

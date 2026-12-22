@@ -793,7 +793,62 @@ nominal .05 (the review's full count, 0.1239627, was recomputed by a separate sc
 side). The protocol names symmetry as an assumption (see `HYBRID_TRANSFER_PROTOCOL.md`); R40 does
 not test it, and no R40 verdict is a claim beyond symmetric cluster values.
 
-## 15. Not checked
+Addendum (2026-12-22): the exact sign test, which needs no symmetry, gives p = 0.180 for H45 on the same fourteen
+values. R41 (section 15) asks the question again on 64 new base settings.
+
+## 15. R41 contest between the self-diagnosis rule and the noise level: 64 new base settings (2026-12-22, same-family)
+
+Protocol `docs/HYBRID_CONTEST_PROTOCOL.md`, runner `scripts/hybrid_contest.py`, its tests and the exploration on 64
+pilot base settings were committed together in `b9b597c` (draft with every rule: `b85f36a`; the statistics were added
+before both: `f9d0787`). The run happened at `b9b597c` in a clean worktree (05:50:45Z to 06:46:39Z, 223 CPU-minutes);
+the results file was committed alone in `824e18f`, the direct child of the registration (chain `r41`: C1–C5 pass). A
+first attempt was lost to a restart of the machine before it had written anything; the repetition used the same commit,
+seed and rules (protocol, *Deviations*).
+
+**Why.** The cross-family reviews of R40 named a gap: the sign-flip test assumes that cluster values are symmetric about
+zero, and a mean of zero does not imply that (NR-STAT-SIGN-01). Read again without the assumption, H45 of R40 -- the only
+registered test in which the rule had to beat the noise level -- gives p = 0.180 in the exact sign test on the same
+fourteen values, against 0.016 in the sign-flip test. R41 asks that question again with a test that needs no symmetry,
+on 64 new base settings, all outside the region of R38, and only in cells where rule and baseline disagree or where the
+rule is suspected to fail. The cells are selected by `E_N` from pilot sessions with their own random streams.
+
+| ID | Finding | Verdict | Evidence |
+|---|---|---|---|
+| N-80 | The rule beats the noise level, for both numbers of particles, outside the region it was fitted in, without an assumption of symmetry. Where rule and baseline (noise factor below `sqrt(N / 8)`) disagree, the rule is right in 45 of 55 base settings for `N` = 32 (p = 2.1e-6) and in 46 of 55 base settings for `N` = 128 (p = 4.3e-7). This alone would not show that `E_N` adds information: rule and baseline disagree almost only where the rule says "ahead" (120 of 127 and 87 of 98 cells), and in these cells a constant "ahead" does as well (47 of 55 and 42 of 55 base settings; over all cells in which the constant and the baseline differ it does not, 30 of 64 and 38 of 64, p = 0.71 and 0.17; post hoc). A supplement fixed after the registration and before the results existed therefore compares the rule with every noise cut-off, "always ahead" included. The rule wins each comparison (largest p 8.2e-5 for `N` = 32 and 0.0013 for `N` = 128). | H48, H49 CONFIRMED; supplement holds for both `N` | `docs/HYBRID_CONTEST_RESULTS.json`; `scripts/hybrid_contest_supplement.py` (SHA-256 published in pull request 15 while the run was computing) |
+| N-81 | Where the rule says "behind", the sampled filter with four times the particles is ahead: in 31 of 31 base settings for `N` = 32 (p = 9.3e-10) and, not registered, in 22 of 24 for `N` = 128 (p = 3.6e-5). R40 had three base settings outside the region of R38 on that side. | H50 CONFIRMED | as above |
+| N-82 | Just below its threshold the rule is not shown to be right. In the band from `3 N / 8` to `9 N / 16` the discrete filter is ahead in 18 of 30 base settings for `N` = 32 (p = 0.36) and in 16 of 24 for `N` = 128 (p = 0.15, not registered). The first was expected (stated at 0.15). It is not evidence against the rule either: the interval of the share, 0.41 to 0.77, contains one half and values well above it. No threshold is better supported than `9 N / 16`: chosen afterwards on the same cells, the best one puts 184 of 207 cells on the right side instead of 179 for `N` = 32 (near 0.436 `N`) and 123 of 149 instead of 122 for `N` = 128 (near 0.559 `N`). | H51 REFUTED, not against the rule | as above |
+| N-83 | The order holds at equal run time. Against `optimal-96`, which takes as long as `discrete-32` in this implementation (0.0082 and 0.0083 s per session), the rule is right in 48 of 55 (contest), 29 of 31 (behind) and 26 of 30 (band) base settings. In the band the discrete filter is thus ahead at equal time, while against four times the particles that stays open. Descriptive: no prediction was registered, and the time is that of one pure-Python implementation on one machine. | reported | as above |
+| N-84 | The gain is small. Following the rule instead of the baseline saves in the mean 0.68 % (`N` = 32) and 0.18 % (`N` = 128) of the Brier score in the cells where they disagree, less over a whole grid of noise levels. Many base settings share the sign; single cells rarely settle it: 101 of 207 cells are decided for `N` = 32, four of them against the rule, and 12 of 149 for `N` = 128 (post hoc, Holm per `N`). | reported | as above |
+
+**What changes for R40.** H45 keeps its registered verdict, but it rested on the symmetry of fourteen values; the
+statement it was meant to carry now rests on H48, H49 and the supplement. H42, H43 and H44 are rejected by the exact sign
+test as well (p = 1.9e-6, 0.0117 and 1.9e-6, same Holm family). The post hoc suspicion from R40 that the rule fails for `N`
+= 32 outside the region of R38 (3 of 8 base settings) was wrong: eight base settings were too few.
+
+**Self-critique.** (1) The sign test counts base settings. It says that the rule is right in more than half of them, not
+by how much; median and mean stand next to every count. (2) "More information than the noise level" means: than any single
+cut-off on the noise factor on the six levels of this design. A predictor built from noise, switching rates and drift
+together was not tried and could do as well as `E_N` or better. (3) The supplement is not registered: it was fixed
+after the exploration had been seen, and its answer on the pilot settings was known. What it had not seen are the
+registered base settings. (4) With base settings split by reference readings, H48 has 26 of 28 positive with them and 19 of
+27 without (p = 0.052, post hoc): without reference readings the statement for `N` = 32 is not shown on its own. (5) All
+three confirmed predictions had been stated at 0.85 or more after an exploration of the same kind on pilot settings; the
+run confirms them on new ground, it did not put them at much risk. (6) All base settings lie outside the region of R38 and
+inside one declared box; `N` = 32 and 128, 100 readings, one cycle shape. (7) The independent reading of the registered
+code came from the same model family.
+
+**Reproduction.** The test suite derives every verdict, share, median, the selection of the cells, the control and the
+supplement again from the stored cell figures with code written separately (exact rational arithmetic for the binomial
+tails), recomputes all 1000 sessions of one selected cell and its pilot value from the registered streams (Linux), and
+checks the figures quoted here against the results file. There is no second full run.
+
+Mutants M96–M99 (`paired.py`: `median_interval` and `share_interval`); 99 in total.
+
+Not checked in R41: other `N`, plan lengths other than 100, noise factors outside the six levels, base settings outside the
+box; a predictor from several parameters at once; a lower threshold on new ground; the written bit; the unbiasedness of
+the scoring on plans longer than 12 readings beyond the identity; platforms other than Linux with glibc; any instrument.
+
+## 16. Not checked
 
 R6 figures, rounds R1–R7, the literature list of the earlier report, any
 statement about other projects, Python < 3.12.
