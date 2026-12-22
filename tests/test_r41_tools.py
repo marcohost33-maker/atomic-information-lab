@@ -153,3 +153,10 @@ def test_share_interval_refuses_wrong_input():
             share_interval(*bad)
     with pytest.raises(ValueError):
         share_interval(1, 5, 1.0)
+
+
+def test_the_median_of_an_even_sample_does_not_overflow():
+    huge = 1.6e308
+    assert median_interval([huge] * 6).median == huge
+    assert median_interval([-huge] * 3 + [huge] * 3).median == 0.0
+    assert median_interval([5e-324] * 6).median == 5e-324  # halving first would lose it

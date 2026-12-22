@@ -1,0 +1,3 @@
+# Provenance fields and tests hash file bytes: every checkout must hold the bytes of the Git blob,
+# also on Windows with core.autocrlf=true.
+* text=auto eol=lf

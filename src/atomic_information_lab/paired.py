@@ -108,7 +108,7 @@ from __future__ import annotations
 import hashlib
 from collections.abc import Sequence
 from dataclasses import dataclass
-from math import comb, erfc, exp, expm1, fsum, inf, lgamma, log, log1p, sqrt
+from math import comb, erfc, exp, expm1, fsum, inf, isfinite, lgamma, log, log1p, sqrt
 from statistics import NormalDist
 
 from .model import _finite
@@ -541,7 +541,12 @@ def median_interval(values: Sequence[float], confidence: float = 0.95) -> Median
         r += 1
     if r == 0:
         raise ValueError(f"{n} values are too few for a median interval at confidence {confidence}")
-    middle = xs[n // 2] if n % 2 else (xs[n // 2 - 1] + xs[n // 2]) / 2.0
+    middle = xs[n // 2]
+    if n % 2 == 0:
+        below = xs[n // 2 - 1]
+        middle = (below + middle) / 2.0
+        if not isfinite(middle):  # the sum of two finite values overflowed
+            middle = below / 2.0 + xs[n // 2] / 2.0
     return MedianInterval(n, middle, xs[r - 1], xs[n - r], 1.0 - miss, confidence)
 
 

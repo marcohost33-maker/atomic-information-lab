@@ -8,10 +8,16 @@ is classified:
   the test states was violated;
 * ``guard``    -- only fail-closed guards fired (ValueError/ArithmeticError);
   the mutant is caught, but not by the property under test;
-* ``survives`` -- the suite stayed green;
+* ``survives`` -- the suite stayed green, with as many tests run as on the unmutated copy;
 * ``crash``    -- anything else (TypeError, collection error, ...); never an
   expected verdict, so a crashing suite fails the probe instead of counting
-  as a kill.
+  as a kill;
+* ``hang``     -- the suite ran into the time limit (``HANG_FACTOR`` times its baseline, at least
+  ``HANG_FLOOR`` seconds). Like a crash never an expected verdict: a time-out says that something
+  is slow, not that a stated property was violated.
+
+A run in which no test was executed (all skipped, nothing collected) is an error, not a survivor:
+it measured nothing.
 
 A baseline run of the unmutated copy must pass every suite, and each run
 checks that the package it imported is the mutated copy, so a kill cannot
@@ -27,6 +33,7 @@ import shutil
 import subprocess
 import sys
 import tempfile
+import time
 import xml.etree.ElementTree as ET
 from pathlib import Path
 
@@ -841,7 +848,17 @@ def _copy_src(dest: Path) -> Path:
     return src
 
 
-def _run_suite(src: Path, suite: str, work: Path) -> tuple[str, list[str]]:
+HANG_FACTOR = 10.0
+HANG_FLOOR = 300.0  # seconds; loaded CI runners are slow, a wrong "hang" would be a false alarm
+BASELINE_LIMIT = 1800.0
+
+
+def hang_limit(baseline_seconds: float) -> float:
+    return max(HANG_FLOOR, HANG_FACTOR * baseline_seconds)
+
+
+def _run_suite(src: Path, suite: str, work: Path, limit: float = BASELINE_LIMIT) -> tuple[str, list[str], int]:
+    """Verdict, names of the failing tests, and the number of tests that were really executed."""
     env = {**os.environ, "PYTHONPATH": str(src), "PYTHONDONTWRITEBYTECODE": "1"}
     probe = subprocess.run(
         [sys.executable, "-c", "import atomic_information_lab as m; print(m.__file__)"],
@@ -853,37 +870,39 @@ def _run_suite(src: Path, suite: str, work: Path) -> tuple[str, list[str]]:
     if probe.returncode != 0 or not Path(probe.stdout.strip()).resolve().is_relative_to(src.resolve()):
         raise RuntimeError(f"probe would not test the copy: imported {probe.stdout.strip()!r} {probe.stderr}")
     report = work / "report.xml"
-    subprocess.run(
-        [
-            sys.executable,
-            "-m",
-            "pytest",
-            "-q",
-            "-p",
-            "no:cacheprovider",
-            "-o",
-            "pythonpath=",  # pyproject's pythonpath=src would shadow the copy
-            f"--junitxml={report}",
-            str(ROOT / suite),
-        ],
-        capture_output=True,
-        text=True,
-        env=env,
-        cwd=ROOT,
-    )
-    failed, kinds = [], set()
+    command = [
+        sys.executable,
+        "-m",
+        "pytest",
+        "-q",
+        "-p",
+        "no:cacheprovider",
+        "-o",
+        "pythonpath=",  # pyproject's pythonpath=src would shadow the copy
+        f"--junitxml={report}",
+        str(ROOT / suite),
+    ]
+    try:
+        run = subprocess.run(command, capture_output=True, text=True, env=env, cwd=ROOT, timeout=limit)
+    except subprocess.TimeoutExpired:
+        return "hang", [], 0
+    failed, kinds, executed = [], set(), 0
     for case in ET.parse(report).getroot().iter("testcase"):
+        executed += case.find("skipped") is None
         for tag in ("failure", "error"):
             node = case.find(tag)
             if node is not None:
                 failed.append(case.get("name"))
                 kinds.add(classify(node.get("message") or ""))
     report.unlink()
-    if not failed:
-        return "survives", []
     for verdict in ("crash", "relation", "guard"):  # a crash anywhere makes the run untrustworthy
         if verdict in kinds:
-            return verdict, failed
+            return verdict, failed, executed
+    if not executed:
+        raise RuntimeError(f"{suite}: no test was executed, so there is nothing to conclude")
+    if run.returncode != 0:
+        raise RuntimeError(f"{suite}: no test failed, yet pytest ended with {run.returncode}: {run.stdout[-500:]}")
+    return "survives", [], executed
 
 
 def probe(mutant_ids=None) -> dict:
@@ -896,10 +915,13 @@ def probe(mutant_ids=None) -> dict:
     with tempfile.TemporaryDirectory(prefix="ail-mutation-") as tmp:
         work = Path(tmp)
         src = _copy_src(work / "baseline")
+        size, limit = {}, {}
         for suite in suites:
-            verdict, failed = _run_suite(src, suite, work)
+            start = time.perf_counter()
+            verdict, failed, size[suite] = _run_suite(src, suite, work)
+            limit[suite] = hang_limit(time.perf_counter() - start)
             if verdict != "survives":
-                raise RuntimeError(f"baseline is not green for {suite}: {failed[:5]}")
+                raise RuntimeError(f"baseline is not green for {suite}: {verdict} {failed[:5]}")
         for mid in ids:
             rel, old, new, what, expected = MUTANTS[mid]
             src = _copy_src(work / mid)
@@ -910,7 +932,9 @@ def probe(mutant_ids=None) -> dict:
             target.write_text(text.replace(old, new), encoding="utf-8")
             row = {"breaks": what, "suites": {}}
             for suite, want in expected.items():
-                verdict, failed = _run_suite(src, suite, work)
+                verdict, failed, executed = _run_suite(src, suite, work, limit[suite])
+                if verdict == "survives" and executed != size[suite]:
+                    raise RuntimeError(f"{mid}: {suite} executed {executed} tests, the baseline {size[suite]}")
                 row["suites"][suite] = {"expected": want, "observed": verdict, "failed_tests": len(failed)}
             row["as_expected"] = all(v["expected"] == v["observed"] for v in row["suites"].values())
             results[mid] = row
