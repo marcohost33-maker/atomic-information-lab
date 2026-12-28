@@ -1,10 +1,10 @@
 """Check the evidence chain of a pre-registered run from git history alone (R30, AIL-03 / AIL4-04).
 
 Usage:
-    python scripts/verify_preregistration.py [--repo DIR] [--chain r29|r33|r34|r37|r38|r39|r40|r41|all] [--head REV]
+    python scripts/verify_preregistration.py [--repo DIR] [--chain r29|r33|r34|r37|r38|r39|r40|r41|r42|all] [--head REV]
     python scripts/verify_preregistration.py [--repo DIR] [--prereg COMMIT] [--head REV]   (R29 files)
 
-Chains (R34b, R37 to R41): ``r29`` (default; protocol ``docs/ESTIMATOR_PROTOCOL.md``
+Chains (R34b, R37 to R42): ``r29`` (default; protocol ``docs/ESTIMATOR_PROTOCOL.md``
 registered in ``1097c2d``), ``r33`` (``docs/PL_FALSIFICATION_PROTOCOL.md``, runner registered in
 ``01048a6``), ``r34`` (``docs/GAUSSIAN_PROTOCOL.md``, registered in ``f1eb353``), ``r37``
 (``docs/HYBRID_PROTOCOL.md``, registered in ``4d37fd3``), ``r38``
@@ -614,6 +614,107 @@ R42_ROWS = {
 def r42_protocol_setting(text: str) -> dict:
     """Seed, base settings, levels, session counts, plan lengths, reference and digest of the R42 protocol."""
     return _setting_rows(text, R42_ROWS)
+
+
+R42_FILTERS = [
+    "discrete-32",
+    "optimal-128",
+    "discrete-128",
+    "optimal-512",
+    "merged-w2",
+    "merged-w1",
+    "merged-w0.5",
+    "one-gaussian",
+]
+
+
+def _forecasts(text: str, ids: list[str]) -> dict:
+    """The stated probabilities in the last column of the prediction table."""
+    frozen = _frozen(text) or ""
+    out = {}
+    for hid in ids:
+        m = re.search(rf"^\| {hid} \|.*\| ([0-9.]+) \|\r?$", frozen, flags=re.MULTILINE)
+        if not m:
+            raise ValueError(f"no stated probability for {hid}")
+        out[hid] = float(m.group(1))
+    return out
+
+
+def _r42_zone(ess: float, n: int) -> str:
+    """The zone of a cell, written again from the protocol (limits 3/8, 9/16 and 3/4 of ``n``)."""
+    return "low" if 8 * ess < 3 * n else "band" if 16 * ess < 9 * n else "middle" if 4 * ess < 3 * n else "high"
+
+
+def r42_results_setting(results: dict) -> dict:
+    """The R42 quantities as recorded, digest and zones recomputed, and what each campaign ran."""
+    st, camp = results["setting"], results["campaigns"]
+    bases, levels = st["bases"], st["levels"]
+    design = {"levels": levels, "bases": bases}
+    recomputed = hashlib.sha256(json.dumps(design, sort_keys=True, separators=(",", ":")).encode()).hexdigest()
+    cells = {name: camp[name]["cells"] for name in "PLGX"}
+    pilot = {(c["base"], c["level"]): c["ess"] for c in cells["P"]}
+    return {
+        "base_seed": st["base_seed"],
+        "bases": len(bases),
+        "anchored": sum(bool(b["anchored"]) for b in bases),
+        "levels": levels,
+        "sessions_p": st["sessions"]["P"],
+        "sessions_l": st["sessions"]["L"],
+        "sessions_g": st["sessions"]["G"],
+        "sessions_x": st["sessions"]["X"],
+        "readings_short": st["readings"]["short"],
+        "readings_long": st["readings"]["long"],
+        "reference_width": st["reference_width"],
+        "design_digest": st["design_digest"],
+        "recomputed_digest": recomputed,
+        "grid": sorted([b["index"], level] for b in bases for level in range(len(levels))),
+        "ran_cells": {name: sorted([c["base"], c["level"]] for c in part) for name, part in cells.items()},
+        "ran_sessions": {name: sorted({c["sessions"] for c in part}) for name, part in cells.items()},
+        "ran_noise": sorted({(c["level"], c["noise_factor"]) for part in cells.values() for c in part}),
+        "filters": st["filters"],
+        "ran_filters": sorted({tuple(sorted(c["scores"])) for c in cells["L"]}),
+        "zones_from_the_pilot": all(
+            c["rule"][str(n)]["pilot_ess"] == pilot[c["base"], c["level"]][str(n)]
+            and c["rule"][str(n)]["zone"] == _r42_zone(pilot[c["base"], c["level"]][str(n)], n)
+            for c in cells["L"]
+            for n in (32, 128)
+        ),
+        "test_levels": [st["level"], st["control_level"]],
+        "tolerance": results["control"]["tolerance"],
+        "dirty": results["provenance"]["dirty"],
+        "plan_lengths": [
+            sorted({len(b["short_plan"]) for b in bases}),
+            sorted({len(b["long_cycle"]) for b in bases}),
+        ],
+        "strata": sorted({b["stratum"] for b in bases}),
+        "forecasts": {hid: p["stated_probability"] for hid, p in sorted(results["predictions"].items())},
+    }
+
+
+def _c5_r42(proto_pre: str | None, results_text: str | None) -> dict:
+    want = r42_protocol_setting(proto_pre or "")
+    got = r42_results_setting(json.loads(results_text or "{}"))
+    return {
+        "pass": all(got[k] == v for k, v in want.items())
+        and got["recomputed_digest"] == want["design_digest"]
+        and len(got["grid"]) == want["bases"] * len(want["levels"])
+        and all(got["ran_cells"][name] == got["grid"] for name in "PLGX")
+        and got["ran_sessions"] == {name: [want[f"sessions_{name.lower()}"]] for name in "PLGX"}
+        and got["ran_noise"] == list(enumerate(want["levels"]))
+        and got["filters"] == R42_FILTERS
+        and got["ran_filters"] == [tuple(sorted(R42_FILTERS))]
+        and got["zones_from_the_pilot"]
+        and got["test_levels"] == [0.05, 0.01]
+        and got["tolerance"] == 1e-6
+        and got["dirty"] is False
+        and got["plan_lengths"][0] == [want["readings_short"]]
+        and len(got["plan_lengths"][1]) == 1
+        and want["readings_long"] % got["plan_lengths"][1][0] == 0
+        and got["strata"] == ["outside"]
+        and got["forecasts"] == _forecasts(proto_pre or "", [f"H{i}" for i in range(52, 59)]),
+        "protocol": want,
+        "results": got,
+    }
 
 
 def _c5_r39(proto_pre: str | None, results_text: str | None) -> dict:

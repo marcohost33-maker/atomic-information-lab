@@ -6,12 +6,12 @@ the same ground, 64 new base settings at six noise levels, sessions of 100 readi
 * ``merged_filter`` (``src/atomic_information_lab/hybrid_merge.py``), at most two components per cell,
 * the textbook filter with one Gaussian per pair of bits (``one_gaussian_filter`` below),
 
-and settles what R41 left open about the self-diagnosis rule. Both become possible with a near-exact
-reference for long sessions, ``merged_filter`` with a width of 1/8, whose accuracy the run itself
-controls against two independent computations (``tests/_hybrid_grid.py`` for long sessions, the
-exact filter for short ones). Every filter is scored by its mean squared distance to that
-reference, not by its Brier score against the simulated bit: same expectation of a difference
-(R40 protocol), without the noise of the bit.
+and tests again what R41 left open about the self-diagnosis rule. Both become possible with a near-exact
+reference for long sessions, ``merged_filter`` with a width of 1/16, whose accuracy the run itself
+controls: against a point-mass filter that shares no code or idea with it (``tests/_hybrid_grid.py``, long
+sessions) and against the exact filter, which shares everything but the merging (short ones). Every
+filter is scored by its mean squared distance to that reference, not by its Brier score against the
+simulated bit: same expectation of a difference (R40 protocol), without the noise of the bit.
 
 Campaigns
 ---------
@@ -37,7 +37,7 @@ import json
 import platform
 import sys
 import time
-from math import exp, fsum, log, log2, log10, pi, sqrt
+from math import copysign, exp, fsum, log, log2, log10, pi, sqrt
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -75,7 +75,7 @@ CAMPAIGN = {"P": 1, "L": 2, "G": 3, "X": 4}  # part of every stream
 PARTICLES = (32, 128)
 SAMPLED = (("discrete", 32), ("optimal", 128), ("discrete", 128), ("optimal", 512))
 WIDTHS = (2.0, 1.0, 0.5)
-REFERENCE_WIDTH = 0.125
+REFERENCE_WIDTH = 0.0625
 PAIR = {32: ("optimal-128", "discrete-32"), 128: ("optimal-512", "discrete-128")}  # as in R40 and R41
 BEST_SAMPLED = ("discrete-128", "optimal-512")  # the opponents of the deterministic filters
 ONE = "one-gaussian"
@@ -89,6 +89,7 @@ ZONES = {  # name: limits on E_N / N; thresholds 9/16 of R38, 3/8 and 3/4 post h
 LEVEL = 0.05  # Holm over all sign tests
 CONTROL_LEVEL = 0.01  # Holm over the tests of the control
 TOLERANCE = 1e-6  # largest admitted difference of the reference to an independent computation
+FLOOR = 1e-30  # mean squared differences at the level of rounding
 GAIN = 5.0  # H52: lower limit of the median of log10(error ratio)
 ORDER = (3.5, 4.5)  # H53: the interval of the median order must lie inside
 MIN_CLUSTERS = 10  # non-zero values a sign test needs to reach Holm's first limit 0.05/13
@@ -124,9 +125,10 @@ def zone_of(share: float) -> str:
 def one_gaussian_filter(model, plan, readings) -> dict:
     """One Gaussian per pair ``(x0, x)``: after every reading the two that meet are moment-matched.
 
-    The generalised pseudo-Bayesian idea of the switching-model literature (Blom & Bar-Shalom
-    1988, doi:10.1109/9.1299, and Kim 1994, doi:10.1016/0304-4076(94)90036-1, describe such
-    filters): weight, mean and variance are kept, nothing else; four components at most.
+    The filter of Kim (1994, doi:10.1016/0304-4076(94)90036-1; second-order generalised
+    pseudo-Bayes) for this model: update every pair, then collapse. Weight, mean and variance are kept,
+    nothing else; four components at most. (The interacting multiple model filter of Blom &
+    Bar-Shalom 1988, doi:10.1109/9.1299, is related but mixes before the update.)
     """
     _names, steps = _steps(model, plan)
     comps = {
@@ -232,7 +234,10 @@ def grid_session(model, plan, session_seed: int) -> dict:
     readings = simulate_session(model, plan, session_seed).readings
     grid, seconds = _timed(grid_filter, parameters(model), plan, readings)
     reference = merged_filter(model, plan, readings, width=REFERENCE_WIDTH)
-    return {**_distance(reference, grid), "points": grid["points"], "seconds": seconds}
+    square = {"reference": _square(reference.current, grid["current"])}
+    for width in WIDTHS:
+        square[label_of(width)] = _square(merged_filter(model, plan, readings, width=width).current, grid["current"])
+    return {**_distance(reference, grid), "square_to_grid": square, "points": grid["points"], "seconds": seconds}
 
 
 def exact_session(model, plan, session_seed: int) -> dict:
@@ -323,12 +328,12 @@ def _pooled(parts: list[dict]) -> dict:
     """Mean and z of the pooled sessions of several cells of equal size (each: mean, std_error, n)."""
     mean = hb._mean([p["mean"] for p in parts])
     error = sqrt(fsum(p["std_error"] ** 2 for p in parts)) / len(parts)
-    z = mean / error if error > 0.0 else 0.0
+    z = mean / error if error > 0.0 else copysign(1e9, mean) if mean else 0.0
     return {"mean": mean, "std_error": error, "z": z, "p_value": ht._two_sided(z)}
 
 
 def control(cells: list[dict], g_cells: list[dict], x_cells: list[dict]) -> dict:
-    """The reference against two independent computations, and against the simulated bit (18 tests)."""
+    """The reference against the grid and the exact filter, and against the simulated bit (18 tests)."""
     tests = {}
     for level in range(len(LEVELS)):
         rows = [c for c in cells if c["level"] == level]
@@ -401,6 +406,7 @@ def run_sign_test(values: dict, expected: int) -> dict:
         "positive": ahead,
         "negative": behind,
         "p_value": s.p_value if s else 1.0,
+        "median": median_interval(v).median if len(v) >= MIN_CLUSTERS else None,
         "expected_sign": expected,
         "sign_as_expected": (ahead - behind) * expected > 0,
         "enough": ahead + behind >= MIN_CLUSTERS,
@@ -412,17 +418,22 @@ def _interval(values: list[float]) -> dict:
     return {"median": m.median, "low": m.low, "high": m.high, "coverage": m.coverage, "smallest": min(values)}
 
 
+def _ratio(a: float, b: float) -> float:
+    """``a / b`` for errors; below ``FLOOR`` (rounding) an error counts as ``FLOOR``, so no logarithm fails."""
+    return max(a, FLOOR) / max(b, FLOOR)
+
+
 def gains(cells: list[dict], own: str) -> dict:
     """``log10`` of the error of each of the best sampled filters over the error of ``own``."""
     e = base_errors(cells)
-    return {name: _interval([log10(e[name][b] / e[own][b]) for b in e[own]]) for name in BEST_SAMPLED}
+    return {name: _interval([log10(_ratio(e[name][b], e[own][b])) for b in e[own]]) for name in BEST_SAMPLED}
 
 
 def order_of_convergence(cells: list[dict], wide: float, narrow: float) -> dict:
     """Median over base settings of the exponent ``p`` in ``root mean squared error ~ width**p``."""
     e = base_errors(cells)
     a, b = e[label_of(wide)], e[label_of(narrow)]
-    return _interval([0.5 * log2(a[k] / b[k]) / log2(wide / narrow) for k in a])
+    return _interval([0.5 * log2(_ratio(a[k], b[k])) / log2(wide / narrow) for k in a])
 
 
 def decide(cells: list[dict], g_cells: list[dict], x_cells: list[dict]) -> dict:
@@ -430,6 +441,7 @@ def decide(cells: list[dict], g_cells: list[dict], x_cells: list[dict]) -> dict:
     tests = {name: run_sign_test(test_values(name, cells), sign) for t in SIGN_TESTS.values() for name, sign in t}
     for t, r in zip(tests.values(), holm([t["p_value"] for t in tests.values()], LEVEL), strict=True):
         t["holm_rejected"] = r
+        t["rejected_against_the_prediction"] = r and t["enough"] and not t["sign_as_expected"]
     predictions: dict = {}
     for hid, members in SIGN_TESTS.items():
         part = {name: tests[name] for name, _sign in members}
@@ -474,7 +486,7 @@ def describe(cells: list[dict]) -> dict:
     for n, (a, b) in PAIR.items():
         for low, high in zip(SLICES, SLICES[1:], strict=False):
             rows = [c for c in cells if low <= c["rule"][str(n)]["pilot_ess"] / n < high]
-            ratio = [log2(c["scores"][a]["current"] / c["scores"][b]["current"]) for c in rows]
+            ratio = [log2(_ratio(c["scores"][a]["current"], c["scores"][b]["current"])) for c in rows]
             out["slices"][f"{n}/{low:g} to {high:g}"] = {
                 "cells": len(rows),
                 "discrete_closer": sum(r > 0.0 for r in ratio),
@@ -518,9 +530,25 @@ def identity(seed: int, sessions: dict) -> dict:
     }
 
 
+def provenance() -> dict:
+    return {
+        "git_head": hb._git("rev-parse", "HEAD"),
+        "dirty": bool(hb._git("status", "--porcelain", "--untracked-files=no")),
+        "sha256": {
+            "protocol": hb._sha(PROTOCOL) if PROTOCOL.exists() else "missing",
+            **{name: hb._sha(path) for name, path in _files().items()},
+        },
+        "python": platform.python_version(),
+        "platform": platform.platform(),
+    }
+
+
 def run(seed: int, sessions: dict, journal: Path, jobs: int = 1, bases: list[dict] | None = None) -> dict:
     bases = hc.draw_bases(seed) if bases is None else bases
+    before = provenance()  # what the workers load, not what lies there when they are done
     done = run_journalled(_work, work_list(bases, sessions, seed), journal, identity(seed, sessions), jobs)
+    if provenance() != before:
+        raise RuntimeError("commit, tree or files changed during the run; restore them and resume from the journal")
     rows: dict = {}
     seconds = dict.fromkeys(sessions, 0.0)
     for unit in done:  # in the order of the work list, so the sessions of a cell stay in order
@@ -542,12 +570,16 @@ def run(seed: int, sessions: dict, journal: Path, jobs: int = 1, bases: list[dic
                 "sessions": len(rows[c, index, level]),
                 "probability": max(r["probability"] for r in rows[c, index, level]),
                 "log_likelihood": max(r["log_likelihood"] for r in rows[c, index, level]),
+                **({"square_to_grid": rows[c, index, level][0]["square_to_grid"]} if c == "G" else {}),
             }
             for index, level in grid
         ]
         for c in "GX"
     )
     decision = decide(l_cells, g_cells, x_cells)
+    reported = describe(l_cells)
+    names = ["reference", *(label_of(w) for w in WIDTHS)]
+    reported["mean_square_to_grid"] = {k: hb._mean([c["square_to_grid"][k] for c in g_cells]) for k in names}
     return {
         "schema": SCHEMA,
         "status": STATUS if seed == BASE_SEED else "exploration on pilot base settings; no verdict counts",
@@ -564,20 +596,11 @@ def run(seed: int, sessions: dict, journal: Path, jobs: int = 1, bases: list[dic
             "level": LEVEL,
             "control_level": CONTROL_LEVEL,
         },
-        "provenance": {
-            "git_head": hb._git("rev-parse", "HEAD"),
-            "dirty": bool(hb._git("status", "--porcelain", "--untracked-files=no")),
-            "sha256": {
-                "protocol": hb._sha(PROTOCOL) if PROTOCOL.exists() else "missing",
-                **{name: hb._sha(path) for name, path in _files().items()},
-            },
-            "python": platform.python_version(),
-            "platform": platform.platform(),
-        },
+        "provenance": before,
         "control": decision["control"],
         "predictions": decision["predictions"],
         "forecast": ht.forecast_score(decision["predictions"]),
-        "reported": describe(l_cells),
+        "reported": reported,
         "campaigns": {
             "P": {"cells": p_cells},
             "L": {"cells": l_cells},
@@ -605,7 +628,7 @@ def main(argv=None) -> int:
     if args.explore:
         seed, sessions, target = PILOT_SEED, EXPLORE, args.explore
         journal = args.explore.with_suffix(".journal")
-    write_atomic(target, json.dumps(run(seed, sessions, journal, args.jobs), indent=1) + "\n")
+    write_atomic(target, json.dumps(run(seed, sessions, journal, args.jobs), indent=1, allow_nan=False) + "\n")
     return 0
 
 

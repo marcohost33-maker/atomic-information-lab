@@ -217,6 +217,27 @@ def test_each_rule_can_refute(change, failing):
     assert {k for k, v in verdicts.items() if v == "REFUTED"} == failing
 
 
+def test_decided_against_and_not_decided_are_told_apart():
+    def verdict(change):
+        cells = _grid()
+        change(cells)
+        p = hm.decide(cells, FINE, FINE)["predictions"]["H57"]
+        return p["verdict"], p["tests"]["cells/band/32"]
+
+    def against(cells):
+        for c in cells:
+            c["rule"]["32"]["difference"] = -abs(c["rule"]["32"]["difference"])
+
+    def undecided(cells):
+        for c in cells:
+            c["rule"]["32"]["difference"] = abs(c["rule"]["32"]["difference"]) * (-1) ** c["base"]
+
+    results = [verdict(change) for change in (lambda cells: None, against, undecided)]
+    assert [v for v, _t in results] == ["CONFIRMED", "REFUTED", "REFUTED"]
+    assert [t["rejected_against_the_prediction"] for _v, t in results] == [False, True, False]
+    assert results[0][1]["median"] > 0.0 > results[1][1]["median"]
+
+
 def test_too_few_base_settings_confirm_nothing():
     cells = [c for c in _grid() if c["base"] < 9]
     assert {k for k, v in _verdicts(cells).items() if v == "CONFIRMED"} == {"H53"}  # no test, an interval
@@ -280,6 +301,21 @@ def test_the_run_is_complete_and_its_control_passes(small):
         assert set(c["scores"]) == set(out["setting"]["filters"])
         for n in ("32", "128"):
             assert sum(v[0] for v in c["rule"][n]["sessions_by_own_zone"].values()) == 2
+
+
+def test_merged_filters_are_measured_against_the_point_mass_filter_too(small):
+    out = small[0]
+    mean = out["reported"]["mean_square_to_grid"]
+    assert set(mean) == {"reference", "merged-w2", "merged-w1", "merged-w0.5"}
+    assert mean["reference"] < 1e-14 and mean["reference"] <= mean["merged-w0.5"] <= mean["merged-w2"]
+
+
+def test_a_file_changed_during_the_run_is_noticed(tmp_path, monkeypatch):
+    states = iter(({"git_head": "a"}, {"git_head": "b"}))
+    monkeypatch.setattr(hm, "provenance", lambda: next(states))
+    monkeypatch.setattr(hm, "run_journalled", lambda *a: [])
+    with pytest.raises(RuntimeError, match="changed during the run"):
+        hm.run(hm.PILOT_SEED, {"P": 1}, tmp_path / "j", 1, hc.draw_bases(hm.PILOT_SEED)[:1])
 
 
 def test_streams_never_meet():

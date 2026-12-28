@@ -1,7 +1,8 @@
 # R42 pre-registered campaign: merging against sampling, and the rest of the self-diagnosis rule
 
-**Status:** DRAFT -- not a registration. Rules, base settings, campaigns and session counts are fixed
-here before the exploration runs at this commit; only the stated probabilities are set after it.
+**Status:** SECOND DRAFT -- not a registration. The first draft (`dd8f6bc`) was explored on pilot base settings and
+read by an independent reviewer; this one contains what follows from both (section *Changes since the first
+draft*). It is explored again at this commit; after that only the stated probabilities and the figures of the exploration change.
 
 ## Why this run
 
@@ -13,33 +14,38 @@ Gaussian, and the points never spread over more than an interval of length 1
 (`src/atomic_information_lab/hybrid_merge.py`). A distribution of that kind needs no random draw:
 
 * **`merged-w1`**: `merged_filter` with `width` = 1. Points within one standard deviation of each other
-  are replaced by at most two that keep mass, mean, variance and third moment. One merge
-  changes the posterior by at most 9.1e-4 in total variation, and the error grows at most linearly in
-  the length of the session (proof in the module, tested in `tests/test_r42_merge.py`).
-* **`one-gaussian`**: the textbook filter for switching models, one Gaussian for each of the four pairs
-  `(x0, x)`, moments kept up to the second (Blom & Bar-Shalom 1988, doi:10.1109/9.1299; Kim 1994,
-  doi:10.1016/0304-4076(94)90036-1).
+  are replaced by at most two that keep mass, mean, variance and third moment. One merge changes the
+  filter distribution by at most 9.1e-4 in total variation, and the error *averaged over sessions drawn from the
+  model* grows at most linearly in their length (proof in the module, tested in `tests/test_r42_merge.py`). A single
+  session has no such guarantee.
+* **`one-gaussian`**: a textbook filter for switching models, one Gaussian for each of the four pairs
+  `(x0, x)`, updated and then collapsed to weight, mean and variance (Kim 1994,
+  doi:10.1016/0304-4076(94)90036-1; second-order generalised pseudo-Bayes. The interacting multiple
+  model filter of Blom & Bar-Shalom 1988, doi:10.1109/9.1299, is related but mixes before the update).
 
 If the audit is right, the question of R37 to R41 was asked about the wrong family, and the practical
 advice of the README changes. The run can refute that.
 
 The same filter with a small width gives what R40 and R41 did not have: a near-exact reference for
-sessions of 100 readings. It settles three points R41 left open: whether the three zones of the rule
-hold on new base settings (they were read off the data of R41), whether the rule holds just below its
-threshold (H51 of R41 was refuted without being decided: 18 of 30, p = 0.36), and whether a single
-session may be judged by its own `E_N`.
+sessions of 100 readings. It is used to test again three points R41 left open: whether the zones of the rule
+hold on new base settings (they were read off the data of R41); whether the discrete filter is ahead just below
+the threshold of the rule (H51 of R41 was refuted without being decided: 18 of 30, p = 0.36); and whether, by its own
+`E_N`, a single session falls on the right side more often than not. With about 30 base settings in the band the second
+point can again end undecided.
 
 ## Model, filters, scoring
 
 Model, plans and the four sampled filters are those of R41: `discrete-32`, `optimal-128`, `discrete-128`,
 `optimal-512`. New are `merged-w2`, `merged-w1`, `merged-w0.5` (the number is the width) and
-`one-gaussian`. The **reference** is `merged_filter` with width 1/8.
+`one-gaussian`. The **reference** is `merged_filter` with width 1/16.
 
 The **error** of a filter in a session is the mean over the readings of the squared difference of its
 `P(x_t = 1)` to that of the reference. R40 and R41 used the Brier score against the simulated bit;
 the difference of two Brier scores has the same expectation as the difference of two errors
 (derivation in the R40 protocol), but carries the noise of the bit. Whether the two agree is part of
-the control. The error of a filter in a base setting is its mean over sessions and levels.
+the control. The error of a filter in a base setting is its mean over sessions and levels. It is a *squared*
+distance: a factor of 10^5 in the error is a factor of about 300 in the distance. For the written bit the same is
+reported; for the log-likelihood the error is the absolute difference at the last reading.
 
 `E_N` is the mean over the readings of `trace.ess` of `discrete-N`, as before. **Zones** of `E_N / N`: *low*
 below 3/8, *band* from 3/8 to below 9/16, *middle* from 9/16 to below 3/4, *high* from 3/4. The
@@ -132,7 +138,7 @@ Letters in the plans: `f` fast, `p` precise, `r` reference.
 | sessions campaign X, per cell | 2 |
 | readings short plan | 12 |
 | readings long plan | 100 |
-| width of the reference | 0.125 |
+| width of the reference | 0.0625 |
 | design digest | 511ae6297504a3455711f01304e9cc59e757849342df767173c49b98b23da522 |
 
 The digest is the SHA-256 of the levels and the drawn base settings as the runner records them. Every
@@ -153,52 +159,64 @@ reads the journal before the run is complete.
 
 The control **passes** if all of this holds; otherwise every verdict is **VOID**:
 
-1. in no session of G and X does the reference differ from the independent computation by more than 1e-6
-   in `P(x_t = 1)` or `P(x_0 = 1)` at any reading;
+1. in no session of G and X does the reference differ from the other computation by more than 1e-6
+   in `P(x_t = 1)` or `P(x_0 = 1)` at any reading. The point-mass filter of G shares no code and no idea
+   with the reference. The exact filter of X shares its recursion and checks the merging only;
 2. none of 18 two-sided z-tests is rejected by Holm at family-wise level 0.01. Per noise level, pooled over the
    base settings: the reference is calibrated (`(T - x)^2 - T (1 - T)` has mean zero for the simulated
    bit `x`), and for each of the pairs `optimal-128` / `discrete-32` and `optimal-512` / `discrete-128` the
-   difference of the Brier scores minus the difference of the errors has mean zero (so the scoring
-   of R40 and R41 was unbiased at 100 readings as well, which they could only check at 12).
+   difference of the Brier scores minus the difference of the errors has mean zero (a check of the scoring of R40 and
+   R41 at 100 readings, which they could make at 12 only; not rejecting shows no sign of a bias, not its absence).
 
 ## Predictions and decision rules
 
 The deciding test is the exact two-sided sign test with one value per base setting, as in R41. All 13 sign
 tests form one Holm family at level 0.05. A sign test **counts** if Holm rejects it, the majority has the
 stated sign, and at least 10 base settings have a non-zero value; a prediction is confirmed if all
-its tests count and its other conditions hold.
+its tests count and its other conditions hold. REFUTED therefore covers two cases, which are told apart
+for every test: *decided against* (Holm rejects, at least 10 values, the other sign) and *not decided*.
+The median of the values stands next to every test.
 
 * **Value for H52 and H54**: error of the sampled filter minus error of the deterministic one, in a base setting.
 * **Value for H55 to H57**: mean of "error of `optimal-4N` minus error of `discrete-N`" over the cells of the base
   setting in the zone. Positive: the discrete filter is closer to the reference.
 * **Value for H58**: over all sessions of the base setting whose *own* `E_N` lies in the zone, the share in
-  which `discrete-N` has the smaller error, minus one half.
+  which `discrete-N` has the smaller error (a tie counts one half), minus one half.
 * **Gain** (H52): `log10` of the ratio of the two errors, median over the base settings with its order-statistic
-  interval (coverage at least 95 %).
+  interval (coverage at least 95 %). In every logarithm an error below 1e-30 (rounding) counts as 1e-30.
 * **Order** (H53): the exponent `p` in "root mean squared error proportional to `width^p`" between widths 1 and
   0.5, one value per base setting, median with interval. The theory says 4.
 
 | ID | Prediction | Confirmed if | Stated probability |
 |---|---|---|---|
-| H52 | `merged-w1` is closer to the reference than `discrete-128` and than `optimal-512`, by five orders of magnitude | both sign tests count, positive; lower limits of both median gains at least 5 | 0.5 |
+| H52 | `merged-w1` is closer to the reference than `discrete-128` and than `optimal-512`, by five orders of magnitude in the squared distance | both sign tests count, positive; lower limits of both median gains at least 5 | 0.5 |
 | H53 | the error of merging falls with the fourth power of the width | the interval of the median order lies between 3.5 and 4.5 | 0.5 |
 | H54 | even one Gaussian per pair of bits is closer than `discrete-128` and than `optimal-512` | both sign tests count, positive | 0.5 |
 | H55 | low zone: `discrete-N` is closer than `optimal-4N`, for `N` = 32 and for 128 | both sign tests count, positive | 0.5 |
 | H56 | high zone: `optimal-4N` is closer, for `N` = 32 and for 128 | both sign tests count, negative | 0.5 |
-| H57 | band, `N` = 32: `discrete-32` is closer (the question of H51 of R41) | the sign test counts, positive | 0.5 |
+| H57 | band, `N` = 32: `discrete-32` is closer in the mean over the band (the question of H51 of R41) | the sign test counts, positive | 0.5 |
 | H58 | single sessions: in the low zone `discrete-N` is closer more often than not, in the high zone less often, for both `N` | all four sign tests count, two positive, two negative | 0.5 |
 
-What the outcomes would mean, written before the run. H52 confirmed: for this model the README recommends
-`merged_filter`, and the particle filters stay as a tool for models in which the points do not lie on a line.
-H54 confirmed: the rounds R37 to R41 compared filters that a method from the textbooks beats, and this is
-said wherever they are summarised. H57 confirmed: the refutation of H51 was a lack of precision, and the
-threshold 9/16 stands. H57 with a negative majority that Holm rejects: the threshold is too high.
-H56 or H58 refuted: the zones of R41 were partly read into the data.
+What the outcomes would mean, written before the run. "Not decided" never counts as evidence for the opposite.
+
+* H52 confirmed: for this model the README recommends `merged_filter`, and the particle filters stay as a tool for
+  models in which the points do not lie on a line. Gain limits missed while both sign tests count: the
+  recommendation is the same, with the size that was found. A sign test decided against: no recommendation.
+* H53 not confirmed: the README gives the measured order instead of the theoretical one, which is one of a bound.
+* H54 confirmed: for the current bit, the two best sampled filters of R37 to R41 are beaten by a method from the
+  textbooks, and this is said wherever those rounds are summarised.
+* H55 or H56 decided against, for either `N`: that zone of the advice in the README is withdrawn. Not decided: it stays marked
+  as read off the data of R41.
+* H57 confirmed: in the mean over the band from 3/8 to 9/16 the discrete filter is ahead; this does not say that 9/16 is the
+  break-even point. Decided against: the threshold is too high.
+* H58 confirmed: a single session tells the side more often than not; how often stands next to the test.
 
 Reported without a prediction: every per-cell figure; mean, median and largest error per filter for the
 current bit, the written bit and the log-likelihood; run times; the gains of `merged-w2`, `merged-w0.5`
 and `one-gaussian`; the order between widths 2 and 1; the middle zone and the band for `N` = 128; the share
-of cells in which the discrete filter is closer by slices of `E_N / N`; the Brier score of the forecasts.
+of cells in which the discrete filter is closer by slices of `E_N / N` (with the upper median of the ratio); the mean squared
+distance of the reference and of the merged filters to the point-mass filter in G, which supports H52 and H53
+without the reference; the Brier score of the forecasts. "Largest" means the largest over base settings.
 
 ## What was seen before this draft, and what was not
 
@@ -211,11 +229,26 @@ Seen: R37 to R41 with all outcomes; and an informal look with a prototype on the
 ahead of both in most base settings, and the break-even point of the rule near 9/16. The rules above are
 therefore not blind to the pilot settings; they are blind to the registered ones.
 
+## Changes since the first draft
+
+1. The reference has width 1/16 instead of 1/8. In the first exploration the control passed, but its largest difference to the
+   point-mass filter was 2.2e-7 with a long tail, too close to the limit of 1e-6 for a run of the same size. The
+   difference is an error of the reference (the point-mass filter agrees with its own finer grid to 2e-15) and falls to
+   1.1e-8 at width 1/16. The limit is unchanged.
+2. The provenance (commit, state of the tree, digests) is recorded before the first session, and the run fails if it
+   differs at the end.
+3. Every sign test is reported with the median of its values and with "decided against" as a case of its own. Campaign G also stores the
+   distance of the merged filters to the point-mass filter.
+4. Wording: what the control can and cannot show; what an outcome would mean; "squared" distance; the origin of `one-gaussian`;
+   ties in H58; errors below 1e-30 in logarithms.
+
+No base setting, session count, filter under test, zone, test, limit or level was changed.
+
 ## Limits stated before the run
 
-* The reference belongs to the same family as `merged-w1`. That is why the control compares it with two
-  computations that share no code or idea with it; its error (about 1e-7) is far below every error it measures
-  except that of `merged-w0.5`, whose figures are therefore reported and decide only H53.
+* The reference belongs to the same family as `merged-w1`. The point-mass filter of campaign G is the only independent
+  check of it, with one session per cell; its largest difference to the reference on the pilot settings is 1.1e-8. X
+  repeats the recursion of the reference and would not see an error in it.
 * The advantage rests on a one-dimensional offset with a variance that does not depend on the path. It says
   nothing about models with several continuous quantities or with noise that depends on the bit.
 * `merged-w1` uses more components than `discrete-32` in some cells. Run times are reported; they belong to this
