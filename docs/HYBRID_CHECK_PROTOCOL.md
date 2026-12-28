@@ -1,6 +1,10 @@
 # R45 pre-registered campaign: does the estimated hybrid model fit its readings?
 
-**Status:** draft, nothing is registered.
+**Status:** registered before any estimate was made on the 64 base settings below. This file, `scripts/hybrid_check_campaign.py` with its tests (`tests/test_r45_runner.py`), the evaluation of the results by
+separate code (`tests/test_r45_results.py`) and the output of the exploration on pilot base settings (`docs/HYBRID_CHECK_EXPLORATION.json`) are committed together. The exploration ran on a clean tree
+at the second draft (`394b063`). Since then the limits of H70 and H73 to H76, the stated probabilities, one probability quoted under *The control* (3e-4, not 4e-4), the name of an interval
+(Clopper-Pearson) and the section *What was seen before the registration* have changed, and nothing that computes a figure. The results file `docs/HYBRID_CHECK_RESULTS.json` is produced afterwards by the unchanged
+runner. Changes after the run go under *Deviations* below, never into the rules.
 
 ## Why this run
 
@@ -158,7 +162,7 @@ added, dropped or re-drawn after looking at a result. The run keeps a journal of
 The control **passes** if both hold; otherwise every verdict is **VOID**:
 
 1. With all parameters known nothing is estimated, and the simulated check rejects a right model with probability 0.05 exactly, whatever its measures are. In the
-   192 cells of `right` it does so at most 21 times (6 sessions each; more have probability 4e-4). This checks simulator, scores and ranks.
+   192 cells of `right` it does so at most 21 times (6 sessions each; more have probability 3e-4). This checks simulator, scores and ranks.
 2. With 3 times the noise in every instrument and session `quick` rejects in all 192 cells.
 
 ## Predictions and decision rules
@@ -166,19 +170,19 @@ The control **passes** if both hold; otherwise every verdict is **VOID**:
 The two sign tests (exact, two-sided, one value per base setting: rejections of the first check minus those of the second, summed over the kinds named) form one
 Holm family at level 0.05. A sign test **counts** if Holm rejects it, the majority has the stated sign, and at least
 8 base settings have a non-zero value. **Intervals** are 95 % normal intervals for the mean over the base settings (H70, H73) or over the cells (H76) and need at least 30 values; intervals of
-shares of cells (H69, H75) are Wilson intervals. The six verdicts without a sign test are not part of a family; each has a chance of error of its own. REFUTED means that the rule
+shares of cells (H69, H75) are exact ones (Clopper-Pearson). The six verdicts without a sign test are not part of a family; each has a chance of error of its own. REFUTED means that the rule
 is not met, whatever the reason.
 
 | ID | Prediction | Confirmed if | Stated probability |
 |---|---|---|---|
-| H69 | the simulated check holds its level | the 95 % interval of the share of right laboratories it rejects ends at most at 0.115 | 0.9 |
-| H70 | so does the quick check | over the simulated data sets of the right laboratories, whose parameters are known because they were drawn from them, the interval of the share it rejects ends at most at 0.065 | 0.9 |
-| H71 | wrong assumptions need the score tests: `quick` finds more of them than `without_scores` | the sign test counts | 0.9 |
-| H72 | errors outside the family need the other six measures: `quick` finds more of them than `scores_only` | the sign test counts | 0.9 |
-| H73 | the simulation is not needed to find errors | the interval of the share rejected by `quick` minus the share rejected by `simulated`, over all seven kinds of wrong laboratories, begins at least at -0.03 | 0.9 |
-| H74 | not knowing the error costs little: over the four wrong assumptions `quick` rejects at least 0.6 times as often as `knowing` | the ratio of the two counts is at least 0.6 | 0.8 |
-| H75 | the score tests name the wrong parameter | among the wrong assumptions `quick` rejects, the interval of the share in which the largest score test is the one of the wrong parameter begins at least at 0.7 | 0.8 |
-| H76 | what the check misses is cheap | the interval of the mean cost of the wrong assumptions `quick` does not reject ends at most at 0.25 nats per session | 0.8 |
+| H69 | the simulated check holds its level | the 95 % interval of the share of right laboratories it rejects ends at most at 0.115 | 0.7 |
+| H70 | so does the quick check | over the simulated data sets of the right laboratories, whose parameters are known because they were drawn from them, the interval of the share it rejects ends at most at 0.05 | 0.88 |
+| H71 | wrong assumptions need the score tests: `quick` finds more of them than `without_scores` | the sign test counts | 0.99 |
+| H72 | errors outside the family need the other six measures: `quick` finds more of them than `scores_only` | the sign test counts | 0.97 |
+| H73 | the simulation is not needed to find errors | the interval of the share rejected by `quick` minus the share rejected by `simulated`, over all seven kinds of wrong laboratories, begins at least at -0.05 | 0.8 |
+| H74 | not knowing the error costs little: over the four wrong assumptions `quick` rejects at least 0.7 times as often as `knowing` | the ratio of the two counts is at least 0.7 | 0.85 |
+| H75 | the score tests name the wrong parameter | among the wrong assumptions `quick` rejects, the interval of the share in which the largest score test is the one of the wrong parameter begins at least at 0.75 | 0.93 |
+| H76 | what the check misses is cheap | the interval of the mean cost of the wrong assumptions `quick` does not reject ends at most at 0.3 nats per session | 0.8 |
 
 What the outcomes would mean, written before the run:
 
@@ -194,7 +198,49 @@ Reported without a prediction: every figure of every cell; rejections per kind a
 
 ## What was seen before the registration, and what was not
 
-To be written after the exploration.
+Not seen: any estimate, likelihood or check on any of the 64 base settings above; they were printed (parameters and plans only) to write the table.
+
+Seen: R37 to R44 with all outcomes, and pilot base settings with earlier states of the module (seeds 900048 and 900049, up to 8 base settings). They changed the module twice.
+A first version had six measures and missed `bias_ar` = 0.9 in 7 of 7 cells in which a test that knew the parameter found it; the score tests come from that. Its first combination, the largest measure in units of its
+simulated standard deviation, diluted them; the smallest nominal p-value replaced it, and that made the quick check possible. The rules are therefore not blind to the pilot settings; they are blind to the
+registered ones.
+
+The runner of the second draft on 15 pilot base settings (seed 900050, 150 cells, `docs/HYBRID_CHECK_EXPLORATION.json`). The control passed: 3 of 45 right models rejected with known parameters, 0 gross
+errors missed. With 15 base settings the verdicts of the intervals are open by rule; the figures count, not the verdicts.
+
+| kind | cells | `quick` | `simulated` | `without_scores` | `scores_only` | `knowing` | named | cost | cost if missed |
+|---|---|---|---|---|---|---|---|---|---|
+| `right` | 45 | 2 | 5 | 2 | 3 | – | – | 0.10 | 0.10 |
+| `noise_common` | 15 | 9 | 9 | 7 | 10 | 13 | 9 | 0.59 | 0.34 |
+| `noise_rare` | 15 | 9 | 9 | 7 | 11 | 12 | 9 | 0.83 | 0.30 |
+| `backaction` | 15 | 5 | 2 | 1 | 6 | 6 | 3 | 0.29 | 0.21 |
+| `returning` | 15 | 9 | 11 | 3 | 8 | 10 | 8 | 0.84 | 0.13 |
+| `glitch` | 15 | 10 | 11 | 9 | 4 | – | – | – | – |
+| `gain` | 15 | 8 | 8 | 8 | 5 | – | – | – | – |
+| `day` | 15 | 6 | 7 | 7 | 0 | – | – | – | – |
+
+* H69: 5 of 45 right laboratories rejected.
+* H70: 0.028 (0.016 to 0.040).
+* H71: 9 base settings to 0; H72: 9 to 1.
+* H73: -0.010 (-0.052 to 0.033).
+* H74: 32 against 41 of 60, ratio 0.78.
+* H75: 29 of 32 named right.
+* H76: 0.241 (0.165 to 0.318) nats per session over 28 missed errors.
+
+What the figures changed, and what was looked into:
+
+* Limits and stated probabilities were set after this exploration. Before it the runner had 0.065 for H70, -0.03 for H73, 0.6 for H74, 0.7 for H75 and 0.25 for H76. H70, H74 and H75 became
+  stricter. H73 and H76 became wider: with a true difference of -0.01 the interval of 64 base settings would miss -0.03 in half of the runs, and 0.25 lay on the figure found. Five points
+  of power, and three times what the estimation itself costs, are the smallest differences that would change the advice.
+* H69: five rejections of 45 are more than the two expected. A true level of 0.05 yields five or more in 7 % of the explorations. The bootstrap has no guarantee for estimates at an edge of their range (13 of the 45); two of the
+  five have one. Stated at 0.7.
+* One right laboratory (base setting 6, level 1.4) was rejected by `quick` with p = 4e-5, because its session 22 scatters too little (5.2 standard deviations, also under the true parameters
+  and with the filter of `merged_filter`). Simulator and scores were checked for a defect: the noise drawn in this session is small by itself (mean square 0.60 in 100 readings), and among
+  80 000 other sessions of this laboratory 209 are beyond 3 standard deviations (216 expected), 7 beyond 4 (5 expected) and none beyond 5. It is taken for chance; the cell stays in.
+* The quick check on few readings (200 right laboratories each, seed 900052): it rejects 21 with 4 sessions of 20 readings, 13 with 8 of 20, 6 with 24 of 20 and 6 with 8 of 100. With fewer than some 200
+  readings the score tests reject too often. This run has 2400 readings per cell and says nothing about such samples.
+
+The stated probabilities expect 6.92 confirmed predictions of eight.
 
 ## Deviations
 

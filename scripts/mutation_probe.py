@@ -75,6 +75,8 @@ MERGE = "tests/test_r42_merge.py"
 PLAN = "tests/test_r43_plan.py"
 FIT_FILE = "atomic_information_lab/hybrid_fit.py"
 FIT = "tests/test_r44_fit.py"
+CHECK_FILE = "atomic_information_lab/hybrid_check.py"
+CHECK = "tests/test_r45_check.py"
 
 # id: (file, old, new, what it breaks, {suite: expected verdict})
 MUTANTS = {
@@ -1009,6 +1011,76 @@ MUTANTS = {
         "rates of any size are reported as estimates although only their ratio matters",
         {FIT: "relation"},
     ),
+    "M132_scores_of_the_estimated_not_removed": (
+        CHECK_FILE,
+        "            basis.append([v / sqrt(size) for v in column])",
+        "            basis.append([0.0 for v in column])",
+        "what the estimated parameters explain counts against an assumption",
+        {CHECK: "relation"},
+    ),
+    "M133_quick_check_without_bonferroni": (
+        CHECK_FILE,
+        "min(1.0, len(observed) * smallest[0])",
+        "min(1.0, smallest[0])",
+        "the smallest of seven p-values is taken for one",
+        {CHECK: "relation"},
+    ),
+    "M134_nominal_value_of_one_for_the_largest_of_many": (
+        CHECK_FILE,
+        "else -expm1(count * log1p(-p))",
+        "else p",
+        "the largest of 2400 scores is judged like a single one",
+        {CHECK: "relation"},
+    ),
+    "M135_no_new_estimate_for_simulated_data": (
+        CHECK_FILE,
+        "            again = target.model(found.u)",
+        "            again = model",
+        "simulated data sets are judged under the parameters they were drawn with (Durbin 1973)",
+        {CHECK: "relation"},
+    ),
+    "M136_impossible_direction_counts": (
+        CHECK_FILE,
+        "max(0.0, z) if own[name] == low else min(0.0, z) if own[name] == high else z",
+        "z",
+        "a parameter at the end of its range is found wrong in a direction it cannot go",
+        {CHECK: "relation"},
+    ),
+    "M137_neighbours_across_sessions": (
+        CHECK_FILE,
+        "pairs = [a * b for zs in scores for a, b in zip(zs, zs[1:], strict=False)]",
+        "pairs = [a * b for a, b in zip(every, every[1:], strict=False)]",
+        "the last reading of a session counts as neighbour of the first one of the next",
+        {CHECK: "relation"},
+    ),
+    "M138_upper_tail_lost_in_rounding": (
+        CHECK_FILE,
+        "_STD.inv_cdf(max(below, _TINY)) if below < above else -_STD.inv_cdf(max(above, _TINY))",
+        "_STD.inv_cdf(min(max(below, _TINY), 1.0 - 1e-16))",
+        "no score above 8.2 standard deviations",
+        {CHECK: "relation"},
+    ),
+    "M139_tiny_groups_judged": (
+        CHECK_FILE,
+        "if len(zs) >= MIN_GROUP]",
+        "if zs]",
+        "the spread of four readings names a session",
+        {CHECK: "relation"},
+    ),
+    "M140_observed_not_among_the_rows": (
+        CHECK_FILE,
+        "sum(p <= smallest[0] for p in smallest) / (replicates + 1)",
+        "sum(p <= smallest[0] for p in smallest[1:]) / replicates",
+        "a p-value of zero from 19 simulations",
+        {CHECK: "relation"},
+    ),
+    "M141_the_same_simulated_data_every_time": (
+        CHECK_FILE,
+        "stream_seed(seed, r, i)",
+        "stream_seed(seed, 0, i)",
+        "one simulated data set counted 19 times",
+        {CHECK: "relation"},
+    ),
 }
 # Rough wall time of one run of each suite in seconds (Linux, Python 3.13, measured 2026-11-30).
 # Only used to balance shards; a wrong figure costs balance, never coverage. A suite missing here
@@ -1036,6 +1108,7 @@ SUITE_COST = {
     MERGE: 4.0,
     PLAN: 10.0,
     FIT: 30.0,
+    CHECK: 25.0,
 }
 
 

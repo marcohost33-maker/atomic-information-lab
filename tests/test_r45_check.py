@@ -244,6 +244,19 @@ def test_estimation_is_repeated_for_every_simulated_data_set(monkeypatch):
     assert seen[0][0] == simulated
 
 
+def test_a_simulated_data_set_is_judged_under_its_own_estimate():
+    """The first simulated p-value again, with the public estimator on the same simulated sessions."""
+    m, plan = HybridModel(), CYCLE * 6
+    free = ("k01", "bias_drift_var")
+    c = check_hybrid(m, draw(m, plan, 4, 11), free, replicates=19, seed=3)
+    simulated = draw_like(c, m, plan, 4, seed=3, replicate=0)
+    own = check_hybrid(replace(m, **c.values), simulated, free)
+    assert own.values != c.values
+    assert c.simulated[0] == pytest.approx(own.largest.nominal, rel=1e-2)
+    under_the_old_values = check_hybrid(replace(m, **c.values), simulated, ())
+    assert abs(under_the_old_values.largest.nominal / c.simulated[0] - 1.0) > 0.05
+
+
 def draw_like(check, start, plan, count, seed, replicate):
     model = replace(start, **check.values)
     return tuple((plan, simulate_session(model, plan, stream_seed(seed, replicate, i)).readings) for i in range(count))

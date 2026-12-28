@@ -82,21 +82,21 @@ DAY = 2.0  # factor on the noise of every instrument in the first session
 GROSS = 3.0  # positive control: the noise of every instrument in every session
 
 LEVEL = 0.05  # Holm over the two sign tests
-KNOWN_LIMIT = 21  # negative control: rejections of 192 exact tests; more have probability 4e-4
+KNOWN_LIMIT = 21  # negative control: rejections of 192 exact tests; more have probability 3e-4
 SIMULATED_MOST = 0.115  # H69: upper end of the interval; reached by 13 of 192
-QUICK_MOST = 0.065  # H70
-POWER_LOSS = -0.03  # H73: lower end of the interval of quick minus simulated
-RELATIVE = 0.6  # H74: rejections of the check over those of the test that knows the parameter
-NAMED = 0.7  # H75
-MISSED = 0.25  # nats per session, H76
+QUICK_MOST = 0.05  # H70: its own level
+POWER_LOSS = -0.05  # H73: lower end of the interval of quick minus simulated
+RELATIVE = 0.7  # H74: rejections of the check over those of the test that knows the parameter
+NAMED = 0.75  # H75: lower end of the interval
+MISSED = 0.3  # nats per session, H76: about three times what the estimation costs
 FORECAST: dict[str, float] = {  # stated probabilities, set after the exploration on pilot settings
-    "H69": 0.9,
-    "H70": 0.9,
-    "H71": 0.9,
-    "H72": 0.9,
-    "H73": 0.9,
-    "H74": 0.8,
-    "H75": 0.8,
+    "H69": 0.7,
+    "H70": 0.88,
+    "H71": 0.99,
+    "H72": 0.97,
+    "H73": 0.8,
+    "H74": 0.85,
+    "H75": 0.93,
     "H76": 0.8,
 }
 

@@ -803,6 +803,107 @@ def _c5_r44(proto_pre: str | None, results_text: str | None) -> dict:
     }
 
 
+R45_ROWS = {
+    "base_seed": ("base seed", int),
+    "bases": ("base settings", int),
+    "anchored": ("base settings with reference readings", int),
+    "levels": ("noise levels", _levels),
+    "readings": ("readings per session", int),
+    "sessions": ("sessions for an estimate", int),
+    "replicates": ("simulated data sets per check", int),
+    "fresh": ("fresh sessions for the cost", int),
+    "known_sessions": ("sessions of the exact test", int),
+    "noise_common": ("factor on the noise of the common instrument", float),
+    "noise_rare": ("factor on the noise of the rare instrument", float),
+    "backaction": ("factor on the back-action of the common instrument", float),
+    "returning": ("factor on bias_ar", float),
+    "glitch_share": ("share of glitches", float),
+    "glitch_size": ("size of a glitch", float),
+    "gain": ("reading of a one with the wrong gain", float),
+    "day": ("factor on the noise of one day", float),
+    "gross": ("factor on the noise in the control", float),
+    "design_digest": ("design digest", str),
+}
+R45_KINDS = ["right", "noise_common", "noise_rare", "backaction", "returning", "glitch", "gain", "day"]
+R45_WRONG = {"noise_common": "noise:", "noise_rare": "noise:", "backaction": "backaction:", "returning": "bias_ar"}
+
+
+def r45_protocol_setting(text: str) -> dict:
+    """Seed, base settings, levels, session counts, the sizes of the errors and the digest of the R45 protocol."""
+    return _setting_rows(text, R45_ROWS)
+
+
+def _r45_parameter(cycle: list[str], kind: str) -> str:
+    """The parameter that is wrong, found again from the plan."""
+    if kind == "returning":
+        return "bias_ar"
+    ranked = sorted(set(cycle), key=lambda a: (cycle.count(a) if kind == "noise_rare" else -cycle.count(a), a))
+    return R45_WRONG[kind] + ranked[0]
+
+
+def r45_results_setting(results: dict) -> dict:
+    """The R45 quantities as recorded, the digest recomputed, and what each cell ran."""
+    st, cells = results["setting"], results["cells"]
+    bases = st["bases"]
+    design = {"levels": R44_SIX_LEVELS, "bases": bases}
+    recomputed = hashlib.sha256(json.dumps(design, sort_keys=True, separators=(",", ":")).encode()).hexdigest()
+    drawn = {b["index"]: b for b in bases}
+    names = ("k01", "k10", "prior_one", "bias_prior_var", "bias_drift_var")
+    return {
+        "base_seed": st["base_seed"],
+        "bases": len(bases),
+        "anchored": sum(bool(b["anchored"]) for b in bases),
+        **{k: st[k] for k in ("levels", "readings", "sessions", "replicates", "fresh", "known_sessions")},
+        **{k: st["wrong"][k][2] for k in R45_WRONG},
+        "glitch_share": st["glitch"][0],
+        "glitch_size": st["glitch"][1],
+        **{k: st[k] for k in ("gain", "day", "gross", "design_digest")},
+        "recomputed_digest": recomputed,
+        "ran": sorted([c["base"], c["kind"], c["noise_factor"]] for c in cells),
+        "ran_sessions": sorted({(c["sessions"], c["readings"], len(c["simulated"])) for c in cells}),
+        "truth_is_the_base_setting": all(c["truth"] == {n: drawn[c["base"]][n] for n in names} for c in cells),
+        "the_wrong_parameter_was_tested": all(
+            c["knowing"]["parameter"] == _r45_parameter(drawn[c["base"]]["long_cycle"], c["kind"])
+            for c in cells
+            if c["kind"] in R45_WRONG
+        ),
+        "free": st["free"],
+        "guess": st["guess"],
+        "test_levels": [st["alpha"], st["level"]],
+        "dirty": results["provenance"]["dirty"],
+        "strata": sorted({b["stratum"] for b in bases}),
+        "forecasts": {hid: p["stated_probability"] for hid, p in sorted(results["predictions"].items())},
+    }
+
+
+def _c5_r45(proto_pre: str | None, results_text: str | None) -> dict:
+    want = r45_protocol_setting(proto_pre or "")
+    got = r45_results_setting(json.loads(results_text or "{}"))
+    ran = [[i, "right", level] for i in range(want["bases"]) for level in want["levels"]]
+    ran += [
+        [i, kind, want["levels"][(i + j) % len(want["levels"])]]
+        for i in range(want["bases"])
+        for j, kind in enumerate(R45_KINDS)
+        if j
+    ]
+    return {
+        "pass": all(got[k] == v for k, v in want.items())
+        and got["recomputed_digest"] == want["design_digest"]
+        and got["ran"] == sorted(ran)
+        and got["ran_sessions"] == [(want["sessions"], want["readings"], want["replicates"])]
+        and got["truth_is_the_base_setting"]
+        and got["the_wrong_parameter_was_tested"]
+        and got["free"] == ["k01", "k10", "prior_one", "bias_prior_var", "bias_drift_var"]
+        and list(got["guess"].values()) == [0.07, 0.045, 0.5, 0.25, 0.01]
+        and got["test_levels"] == [0.05, 0.05]
+        and got["dirty"] is False
+        and got["strata"] == ["outside"]
+        and got["forecasts"] == _forecasts(proto_pre or "", [f"H{i}" for i in range(69, 77)]),
+        "protocol": want,
+        "results": got,
+    }
+
+
 def _c5_r39(proto_pre: str | None, results_text: str | None) -> dict:
     want = r39_protocol_setting(proto_pre or "")
     got = r39_results_setting(json.loads(results_text or "{}"))
