@@ -424,7 +424,8 @@ def small(tmp_path_factory):
         first = fc.run(fc.PILOT_SEED, bases, path)
         lines = path.read_bytes().splitlines(keepends=True)
         path.write_bytes(b"".join(lines[: len(lines) // 2]))
-        yield first, fc.run(fc.PILOT_SEED, bases, path)
+        second = fc.run(fc.PILOT_SEED, bases, path)
+    return first, second
 
 
 def test_a_resumed_run_gives_the_same_numbers(small):
@@ -435,6 +436,7 @@ def test_a_resumed_run_gives_the_same_numbers(small):
 
 def test_the_run_is_complete(small):
     out = small[0]
+    assert (fc.TRAIN, fc.FEW, fc.TEST, fc.READINGS) == (24, 8, 100, 100)  # the registered ones are back
     assert [(c["base"], c["level"]) for c in out["cells"]] == [(b, k) for b in range(3) for k in fc.LEVELS]
     assert list(out["predictions"]) == IDS and out["status"].startswith("exploration")
     assert out["control"]["largest_error_of_the_judge"] <= fc.TOLERANCE
@@ -566,9 +568,9 @@ def test_exploration_used_pilot_settings_and_the_draft_runner():
     }.items():
         digest = hashlib.sha256(_at_draft(path).encode("utf-8")).hexdigest()
         assert doc["provenance"]["sha256"][key] == digest, key
-    # what estimates in the registered run is what was explored
-    now = (ROOT / "src" / "atomic_information_lab" / "hybrid_fit.py").read_bytes().replace(b"\r\n", b"\n")
-    assert hashlib.sha256(now).hexdigest() == doc["provenance"]["sha256"]["hybrid_fit"]
+    # what estimated in the registered run is what was explored (the module may change after it)
+    ran = json.loads((ROOT / "docs" / "HYBRID_FIT_RESULTS.json").read_text(encoding="utf-8"))
+    assert ran["provenance"]["sha256"]["hybrid_fit"] == doc["provenance"]["sha256"]["hybrid_fit"]
 
 
 def test_protocol_quotes_the_exploration_as_stored():

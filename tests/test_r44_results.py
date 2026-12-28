@@ -30,8 +30,8 @@ import pytest
 ROOT = Path(__file__).resolve().parents[1]
 PROTOCOL = "docs/HYBRID_FIT_PROTOCOL.md"
 RESULTS = "docs/HYBRID_FIT_RESULTS.json"
-REGISTRATION = "0" * 40
-RESULTS_COMMIT = "0" * 40
+REGISTRATION = "96a924e0469f5af493643f86c9ac04333eb3375c"
+RESULTS_COMMIT = "ee3a4eab55c0b93dcf462c87e87d6970ac412e8d"
 MODULE = "src/atomic_information_lab"
 FILES = {
     "protocol": PROTOCOL,
@@ -56,9 +56,6 @@ FILES = {
 SEED = 4420261228
 NAMES = ("k01", "k10", "prior_one", "bias_prior_var", "bias_drift_var")
 IDS = [f"H{i}" for i in range(59, 69)]
-# this file is older than the results; without them there is nothing to check (the line goes with the outcome commit)
-if not (ROOT / RESULTS).exists():
-    pytest.skip("the registered run has not produced its results yet", allow_module_level=True)
 
 
 def _stored() -> dict:
@@ -536,3 +533,189 @@ def test_a_changed_rule_or_results_in_the_registration_fail(tmp_path):
         report = v.verify(repo, pre, "HEAD", PROTOCOL, RESULTS, v._c5_r44)
         failed = {k[:2] for k, c in report["checks"].items() if not c["pass"]}
         assert failed == {"clean": set(), "rule": {"C3"}, "early": {"C1", "C2"}}[case] | (failed & {"C4", "C5"})
+
+
+# --------------------------------------------------------------------- the figures quoted in the texts
+def _flat(path: str, start: str, end: str | None = None) -> str:
+    """The section from ``start`` to ``end`` with every run of white space as one blank."""
+    text = (ROOT / path).read_text(encoding="utf-8")
+    begin = text.index(start)
+    return " ".join(text[begin : text.index(end, begin + 1) if end else len(text)].split())
+
+
+def _texts() -> tuple[str, str, str]:
+    return (
+        _flat(PROTOCOL, "\n## Outcome"),
+        _flat("docs/FINDINGS.md", "\n## 19. R44", "\n## 20. "),
+        _flat("README.md", "\n### Estimating the hybrid model", "\n## "),
+    )
+
+
+def _short(x: float) -> str:
+    """Two significant digits as the texts write them."""
+    if abs(x) >= 0.001:
+        return f"{x:.2f}" if abs(x) >= 0.1 else f"{x:.2g}"
+    mantissa, exponent = f"{x:.1e}".split("e")
+    return f"{mantissa}e{int(exponent)}"
+
+
+def _percent(share: float) -> str:
+    return f"{100 * share:.1f} %"
+
+
+def _verdict_rows(r: dict) -> list[str]:
+    rows = []
+    for hid, p in r["predictions"].items():
+        if hid == "H59":
+            told = f"{p['search']['hits']} of 192 cells"
+        elif hid == "H60":
+            told = f"{p['lost_little']['hits']} of 192 cells; bias {p['bias_small']['hits']} of 192"
+        elif "test" in p:
+            t = p["test"]
+            means = f"mean {t['mean'][t['worse']]:.4f} against {t['mean'][t['better']]:.4f}"
+            told = f"{t['as_predicted']} to {t['against']}, p = {_short(t['p_value'])}; {means}"
+        else:
+            i = next(v for v in p.values() if isinstance(v, dict))
+            told = f"{i['mean']:.3f} ({i['low']:.3f} to {i['high']:.3f})"
+        rows.append(f"| {hid} | {p['stated_probability']:.2f} | {p['verdict']} | {told} |")
+    return rows
+
+
+def _arm_rows(r: dict) -> list[str]:
+    rows = []
+    for arm, v in r["reported"]["arms"].items():
+        end = f"{v['cells_with_an_edge']} | {v['seconds']:.1f} |" if "seconds" in v else "| |"
+        rows.append(
+            f"| `{arm}` | {v['loss']:.3f} / {v['loss_median']:.3f} | {v['written']:.4f} | {v['current']:.4f} | {end}"
+        )
+    return rows
+
+
+def _parameter_rows(r: dict) -> list[str]:
+    rows = []
+    for name, v in r["reported"]["parameters"].items():
+        s = v["sessions_for_20_percent"]
+        need = f"{s['median']:.0f} ({s['lower_quartile']:.0f} to {s['upper_quartile']:.0f})"
+        ratio, wald = (_percent(v[f"covered_by_{k}"]["share"]) for k in ("likelihood_ratio", "wald"))
+        rows.append(f"| `{name}` | {v['at_edge']} | {ratio} | {wald} | {v['wald_open']} | {need} |")
+    return rows
+
+
+def _plan_rows(r: dict) -> list[str]:
+    rows = []
+    for name in ("k01", "k10", "bias_drift_var"):
+        cells = []
+        for who in ("guess", "few"):
+            q = r["reported"]["sessions_planned_over_needed"][who][name]
+            spread = f"{q['quantile_50']:.2f} ({q['quantile_5']:.2f} to {q['quantile_95']:.2g})"
+            cells.append(f"{spread} | {q['within_a_factor_of_2']} of {q['cells']}")
+        rows.append(f"| `{name}` | {' | '.join(cells)} |")
+    return rows
+
+
+def test_the_tables_of_the_outcome_are_those_of_the_results():
+    r = _stored()
+    protocol, _findings, _readme = _texts()
+    rows = _verdict_rows(r) + _arm_rows(r) + _parameter_rows(r) + _plan_rows(r)
+    assert len(rows) == 10 + 8 + 5 + 3
+    for row in rows:
+        assert row in protocol, row
+
+
+def test_control_and_forecast_in_the_texts():
+    r = _stored()
+    protocol, findings, _readme = _texts()
+    c, f = r["control"], r["forecast"]
+    largest = max(abs(t["z"]) for t in c["tests"].values())
+    error = _short(c["largest_error_of_the_judge"])
+    said = f"largest error of the judge {error} nats, largest `|z|` of 15 tests {largest:.2f}"
+    assert said in protocol and said in findings
+    assert f"expected {f['expected']:.2f} confirmations of ten; there are {f['confirmed']}" in protocol
+    assert (
+        f"Brier score is {f['brier']:.3f} ({f['brier_if_exactly_right']:.3f} would be expected "
+        "if they were exactly right)" in protocol
+    )
+
+
+def _on_the_ridge(fit: dict) -> bool:
+    """No standard error for either rate and neither named at an edge: how the registered version left the ridge."""
+    return all(fit["std_errors"][n] is None and n not in fit["at_edge"] for n in ("k01", "k10"))
+
+
+def _planned(cell: dict) -> list[float]:
+    """Squared errors of ``merged`` in units of the planned standard error, where that is at most 0.3."""
+    out = []
+    for name, one in zip(NAMES, cell["truth_scores"]["std_error_of_one_session"], strict=True):
+        if name in ("k01", "k10", "bias_drift_var") and one is not None and one / sqrt(24) <= 0.3:
+            values = cell["fits"]["merged"]["values"][name], cell["truth"][name]
+            out.append(((_coordinate(name, values[0]) - _coordinate(name, values[1])) * sqrt(24) / one) ** 2)
+    return out
+
+
+def test_the_post_hoc_figures_about_the_ridge():
+    protocol, findings, readme = _texts()
+    cells = _stored()["cells"]
+    ridge = [c for c in cells if _on_the_ridge(c["fits"]["merged"])]
+    assert [(c["base"], c["noise_factor"]) for c in ridge] == [(2, 1.4), (8, 5.6), (42, 5.6)]
+    assert sum(_on_the_ridge(c["fits"]["few"]) for c in cells) == 4 and "in 4 of 192 with 8 sessions" in protocol
+    assert not any(c["fits"][arm]["at_edge"] for c in cells for arm in ("guess", "wrong-guess"))
+    worst = ridge[0]
+    assert round(worst["fits"]["merged"]["values"]["k01"]) == 525 and round(worst["truth"]["k01"], 2) == 0.28
+    squares = sorted(x for c in cells for x in _planned(c))
+    assert (len(squares), round(squares[-1]), round(squares[-2])) == (450, 702, 12)
+    inside = sum(x <= 1.96**2 for x in squares)
+    assert inside == 427 and "427 of 450 estimates (94.9 %)" in protocol
+    assert all("94.9 %" in text for text in (findings, readme))
+    by_base: dict[int, list[float]] = {}
+    for c in cells:
+        if c not in ridge and (own := _planned(c)):
+            by_base.setdefault(c["base"], []).append(fsum(own) / len(own))
+    means = [fsum(v) / len(v) for v in by_base.values()]
+    n, mean = len(means), fsum(means) / len(means)
+    error = sqrt(fsum((m - mean) ** 2 for m in means) / (n - 1) / n)
+    z = 1.959964  # the registered intervals are normal ones
+    assert n == 64
+    told = f"{mean:.3f} ({mean - z * error:.3f} to {mean + z * error:.3f})"
+    assert told in protocol and told in findings
+
+
+def test_the_current_module_names_the_rates_on_the_ridge_and_changes_no_estimate():
+    """Base setting 8 at the highest level: the version registered called it converged and named ``prior_one`` only."""
+    fc = _load("hybrid_fit_campaign")
+    r = _stored()
+    c = next(x for x in r["cells"] if (x["base"], x["noise_factor"]) == (8, 5.6))
+    st = fc.hc.cell_setting(r["setting"]["bases"][8], c["level"])
+    model, plan = fc.hb.model_of(st), tuple(st["long_cycle"] * 20)
+    seeds = [fc.stream_seed(SEED, 1, 8, c["level"], i) for i in range(24)]
+    train = [(plan, fc.simulate_session(model, plan, s).readings) for s in seeds]
+    fit, stored = fc.hf.fit_hybrid(fc.guess_of(model), train), c["fits"]["merged"]
+    assert fit.log_likelihood == pytest.approx(stored["log_likelihood"], abs=1e-3)
+    assert stored["at_edge"] == ["prior_one"] and set(fit.at_edge) == {"k01", "k10", "prior_one"}
+    ratio = fit.values["k01"] / fit.values["k10"]
+    assert ratio == pytest.approx(stored["values"]["k01"] / stored["values"]["k10"], rel=0.02)
+    assert fit.std_errors[:3] == (None, None, None) and None not in fit.std_errors[3:]
+
+
+def test_the_figures_of_the_readme_table_and_of_the_plans():
+    r = _stored()
+    _protocol, findings, readme = _texts()
+    arms = r["reported"]["arms"]
+    order = ("merged", "guess", "wrong-guess", "three", "linear", "few", "nothing")
+    rows = [f"| {arms[a]['loss']:.3f} | {arms[a]['written']:.4f} |" for a in order]
+    places = [readme.index(row) for row in rows]
+    assert places == sorted(places)
+    p = r["predictions"]
+    law, cover = p["H62"]["loss_over_d_by_2n"], p["H64"]["coverage"]
+    for text in (findings, readme):
+        assert f"{law['mean']:.3f} ({law['low']:.3f} to {law['high']:.3f}) times `d / (2N)`" in text
+        assert _percent(cover["mean"]) in text
+    planned = r["reported"]["sessions_planned_over_needed"]
+    names = ("k01", "k10", "bias_drift_var")
+    guess = [planned["guess"][n]["within_a_factor_of_2"] for n in names]
+    few = [(planned["few"][n]["within_a_factor_of_2"], planned["few"][n]["cells"]) for n in names]
+    assert guess == [54, 64, 63] and "in 54, 64 and 63 of 192 cells" in findings
+    assert few == [(159, 188), (154, 178), (178, 184)] and "159 of 188, 154 of 178 and 178 of 184" in findings
+    need = {n: round(v["sessions_for_20_percent"]["median"]) for n, v in r["reported"]["parameters"].items()}
+    assert [need[n] for n in NAMES] == [33, 32, 534, 83, 5]
+    lost = [c["lost_by_one_gaussian"] for c in r["cells"]]
+    assert sum(x <= 0.25 for x in lost) == 188 and "in 188 of 192 cells" in findings

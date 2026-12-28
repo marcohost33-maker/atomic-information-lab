@@ -649,7 +649,7 @@ CLI: `hybrid --plan fast,fast,precise,reference --repeat 50 [--kind discrete|opt
 [--particles N] [--seed S] [--lag L]` simulates one session and filters it. Exact figures carry
 `scope = MODEL_INTERNAL_EXACT_SWITCHING_LINEAR_GAUSSIAN`, particle figures
 `scope = MONTE_CARLO_ESTIMATE_SWITCHING_LINEAR_GAUSSIAN`. Not covered here: planning (which reading
-to take next; added in R43, below), estimating the parameters of the hybrid model, and any other
+to take next; added in R43, below), estimating the parameters of the hybrid model (R44, below), and any other
 smoother for the written bit than the fixed lag.
 
 ### The hybrid line across a parameter region: a blind follow-up (R38, pre-registered)
@@ -1044,6 +1044,38 @@ prediction was registered; these are figures, not tests of a hypothesis. Default
 * **Looking at the data pays** 2 % to 20 % of the loss of the best fixed plan with three readings, most where the offset is
   nearly known; with two readings and an offset variance of 1 or more, nothing.
 
+### Estimating the hybrid model from its readings (R44, pre-registered)
+
+Up to here the parameters of the hybrid model were known. `hybrid_fit.py` estimates them from recorded sessions with the deterministic likelihood of `merged_filter`:
+`fit_hybrid` (maximum likelihood, or with `prior_sd` a posterior mode around a guess), `likelihood_interval`, `wald_interval`, and, before any
+measurement, `session_information` (how many sessions of this plan until a parameter is known to 20 %?) and `start_information` (what no plan can beat).
+
+Ten predictions with stated probabilities were registered in `96a924e` before any estimate was made on 64 new base settings (`docs/HYBRID_FIT_PROTOCOL.md`; seed
+4420261228; chain `r44`): three noise levels, 24 sessions of 100 readings, all five parameters unknown. **Eight are confirmed, one is undecided (H67), one is
+refuted (H63).** Loss in nats per fresh session, and mean squared error of the probability of the written bit against the filter with the true parameters:
+
+| Estimate from 24 sessions | Loss | Written bit |
+|---|---|---|
+| `fit_hybrid`, maximum likelihood | 0.116 | 0.0475 |
+| the same around a guess (`prior_sd` = 2) | 0.102 | 0.0217 |
+| the same around a guess that is wrong by a factor of 7.4 in every parameter | 0.107 | 0.0296 |
+| the two parameters of the start kept at the guess | 0.787 | 0.0444 |
+| the bit treated as linear-Gaussian noise | 0.284 | 0.0664 |
+| 8 sessions only | 0.320 | 0.1008 |
+| no estimate, the guess as it is | 28.387 | 0.0747 |
+
+* **It works about as well as the large-sample law says** (H59, H62, H64). The loss is 1.117 (0.987 to 1.247) times `d / (2N)`, and 95 % likelihood-ratio intervals cover in 95.6 %.
+* **Say what you believe** (H65, H66, H68). A guess with a wide prior halves the error of the written bit. Fixing the same guess is far worse than believing it a little.
+* **Plan in two steps** (no prediction). A number of sessions planned from the guess is within a factor of 2 of the number needed in about a third of the
+  cells; planned from the maximum-likelihood estimate of 8 sessions, in 85 % to 97 % of the cells that gave a plan. In the median cell a rate takes about 33 sessions until it is known to 20 %, `prior_one` 534.
+* **Rates can run away** (H63). If both rates are large only their ratio matters, and the likelihood is a level ridge. In 3 of 192 cells the estimate
+  ran up this ridge, once to 525 for a true 0.28, which refutes the prediction about planned errors. The module now names both rates in `at_edge` there; with a
+  prior it did not happen. Apart from that the planned errors are right: 94.9 % of 450 estimates lie within 1.96 of them (post hoc).
+
+**What follows for use.** Measure about 8 sessions, estimate with `fit_hybrid(guess, sessions)`, plan the rest with `session_information` at that estimate, and give the
+final fit `prior_sd=2.0` if you have a guess worth believing. Look at `at_edge` before you quote a rate or plan with it. (Planning from an estimate
+with a prior was not measured.) All of this assumes that the readings come from the model.
+
 ## How it is verified
 
 * **Independent oracle** (`tests/_oracle.py`, no import of the package):
@@ -1080,7 +1112,7 @@ prediction was registered; these are figures, not tests of a hypothesis. Default
   the only check that sees a consistent transcription error such as swapped
   rates.
 * **Reproducible mutation probe** (`scripts/mutation_probe.py`, four sharded CI jobs balanced by measured suite cost, `--shard K/N`):
-  130 mutants (model, planner, retention, identifiability, estimator, profile likelihood, the
+  131 mutants (model, planner, retention, identifiability, estimator, profile likelihood, the
   Gaussian line, the hybrid line with its merged filter and its planner, the session-paired statistics and the cluster-level tests; the
   count is pinned by a test) are applied to a copy of `src/`; each
   suite's verdict (`relation`, `guard`, `survives`, `hang`) is compared with the
@@ -1095,7 +1127,9 @@ prediction was registered; these are figures, not tests of a hypothesis. Default
   job of its own). A figure that is compared bit for bit with a stored one passes on the machine that wrote it
   and fails on another; this shows it on every machine.
 * **Green means executed** (`tests/conftest.py`): in CI a test that skips itself, for want of the git history say,
-  fails the run, and the tests must leave the working tree as it was.
+  fails the run, and the tests must leave the working tree as it was. A test that leaves a module constant changed is
+  reported at the test that did it: later tests of the same process would check something else, and whether that shows
+  depends on their order and on how they are spread over processes (this happened in the registration of R44).
 * **Separate outputs and Pareto list** (R31): `policy_profile` against the exact
   rational oracle for optimal, forced, greedy and every fixed sequence up to
   length 3, and against explicit hidden-path enumeration; the Pareto list
@@ -1186,6 +1220,9 @@ prediction was registered; these are figures, not tests of a hypothesis. Default
   integrals over the path sum (`tests/_hybrid_plan_oracle.py`; another rule, other points, no recursion in the belief); the
   value of a rule against 1500 simulated sessions filtered exactly; limits with a known answer; the inequalities every
   dynamic programme obeys; the greedy rule's blindness for calibration on 25 random models. Mutants M106–M111.
+* **Estimating the hybrid model** (R44, `tests/test_r44_fit.py`, `tests/test_r44_runner.py`, `tests/test_r44_results.py`): likelihood and scores against sums over
+  all paths of the bit and finite differences, the search on data sets with false maxima, the bounds per session in closed form; every verdict of the
+  registered run from separate code committed before it, one cell recomputed with the public filter, altered results as negative controls. Mutants M113–M131.
 * **Restartable runs** (`scripts/run_journal.py`, `tests/test_run_journal.py`; for registered runs after
   R41, whose first attempt was lost to a restart of the machine): a run killed between units, inside the
   last line of its journal or after a worker's error ends with the result of the uninterrupted run, bit
@@ -1223,6 +1260,8 @@ python -m atomic_information_lab hybrid --plan fast,fast,precise,reference --rep
 python -m atomic_information_lab hybrid --plan fast,fast,precise,reference --repeat 50 --kind merged --width 0.5
 python -m atomic_information_lab hybrid-plan --horizon 2 --bias-prior-var 4
 python -m atomic_information_lab hybrid-plan --horizon 1 --history reference=0.31,fast=1.12
+python -m atomic_information_lab hybrid-sessions --plan fast,precise,reference,fast,fast --repeat 20 --target 0.2
+python -m atomic_information_lab hybrid-fit --sessions sessions.json --prior-sd 2
 ```
 
 ```python
@@ -1250,6 +1289,13 @@ from atomic_information_lab import HybridPlanner
 planner = HybridPlanner(model)  # which reading next, or stop?
 belief = planner.update(planner.initial_belief(), "reference", 0.31)
 print(planner.solve(belief, horizon=2))  # Decision(value=..., action=...)
+
+from atomic_information_lab import fit_hybrid, likelihood_interval
+
+data = [(plan, simulate_session(model, plan, seed=s).readings) for s in range(12)]  # or your own sessions
+fit = fit_hybrid(HybridModel(k01=0.2, bias_drift_var=0.002), data)  # started from a guess; prior_sd=2.0 also believes it
+print(fit.values, fit.at_edge)  # estimates, and the parameters the readings cannot tell from an edge of their range
+print(likelihood_interval(fit, data, "k01"))
 ```
 
 Run the tests: `python -m pip install pytest && python -m pytest`.
@@ -1262,7 +1308,8 @@ Run the tests: `python -m pip install pytest && python -m pytest`.
 * Discrete core: binary observations, static model index, one bit, planning over at most five
   readings. The Gaussian line plans open loop. The hybrid line *filters* long sequences (tested up
   to 2000 readings) and *plans* at most four readings ahead (R43; numerical, known parameters, figures for three
-  readings and one objective); it does not estimate parameters. The particle figures of R37 to R39 are
+  readings and one objective). It *estimates* its parameters from recorded sessions (R44) under the assumption that the readings come from
+  this model; how wrong the estimates are if they do not has not been studied. The particle figures of R37 to R39 are
   Monte Carlo estimates with intervals over sessions, not exact values, and their reference on long
   sequences is itself a particle filter: checked against a second filter family for the current bit
   (R38, twelve settings), not reliable for the written bit. Statements about a parameter region rest
@@ -1300,7 +1347,8 @@ From section 13.1 of the R1–R12 report (2026-10-18):
 | R13 / P0 | Gaussian filter + STOP + two-step look-ahead, fixed reference plan as baseline | **done** (`gaussian.py`: exact open-loop optimum with STOP, rational batch oracle; pre-registered grid G1–G6, G4 refuted; findings N-47–N-51 incl. self-review R34b; cross-family review by Codex on PR #8: P2 fixed as N-52/N-53 in R35/R35b, P1 reproduced as a squash artefact, gate kept fail-closed) |
 | R14 / P1 | RBPF/SMC for long sequences; session-paired preregistration | **done, model-internal** (`hybrid.py`: exact mixture filter as short-sequence reference with its own oracle, three Rao-Blackwellised particle filters; `paired.py`: session-paired intervals, Holm, predictive check; campaigns H1–H16 pre-registered, all confirmed, none blind; chain `r37`; findings N-54–N-61; same-family; automated cross-family code review of pull request #11 by Codex at `d38da23`: no findings -- a review of the diff, not of the statistics). **Blind follow-up R38**: twelve settings drawn by rule, H17–H29 pre-registered with stated probabilities, nine confirmed, four refuted (the discrete filter's advantage at comparable cost is not uniform and reverses in one setting); chain `r38`; findings N-62–N-68; same-family. **Noise ladder R39**: eight new settings at five noise levels, H30–H41 pre-registered with stated probabilities and thresholds fitted on the settings of R38, twelve confirmed (noise alone reverses the order at comparable cost in most settings; the filter's own effective number of components tells the side); chain `r39`; findings N-69–N-74; same-family; partial cross-family review of protocol and results (2026-12-09): no verdict changed, one restriction on what the verdicts against the reference may be generalised to (NR-01). **Transfer test R40**: twenty new base settings (ten outside the region of R38) at six noise levels, `N` = 32 and 128, Brier scores against the simulated bit with a positive control, the base setting as the unit (exact sign-flip tests); H42–H47 pre-registered with stated probabilities, six confirmed (the rule of R39 transfers pooled over base settings and beats the noise level alone narrowly; two decided cells contradict it; not shown stratum by stratum outside the region); chain `r40`; findings N-75–N-79; same-family. **Contest R41**: 64 new base settings outside the region of R38, evaluated only where rule and noise level disagree or the rule is suspected to fail, exact sign tests; H48–H51 pre-registered with stated probabilities, three confirmed, one refuted (the rule beats every cut-off on the noise level from that of R40 upwards; close to its threshold it is not shown to be right); chain `r41`; findings N-80–N-84; same-family. **Merging R42**: a deterministic filter with an error bound (`hybrid_merge.py`) against the best sampled filters on 64 new base settings; H52–H58 pre-registered with stated probabilities, six confirmed, one undecided (more accurate by about six orders of magnitude in the squared error, and faster; even a textbook filter beats the sampled ones in the mean); chain `r42`; findings N-85–N-90; same-family |
 | R37 / P2 | Planning with STOP in the hybrid model | **done for at most four readings, model-internal** (`hybrid_plan.py`, R43: numerical dynamic programming, 54 cases on two grids; findings N-91–N-94; same-family) |
-| next | Estimating the parameters of the hybrid model from readings, with the deterministic likelihood of `merged_filter` | open |
+| R43 / next | Estimating the parameters of the hybrid model from readings, with the deterministic likelihood of `merged_filter` | **done, model-internal** (`hybrid_fit.py`, R44: maximum likelihood or a prior around a guess, intervals, number of sessions; H59–H68 pre-registered with stated probabilities, eight confirmed, one undecided, one refuted; chain `r44`; findings N-96–N-100; same-family) |
+| next | Does the estimated model fit the readings at all? A check that allows for the estimation (parametric bootstrap with a new estimate every time) | open |
 | R15 / P2 | Laboratory integration (STM/AFM raw data); Hexa-NTK / CodeFactory adapters | open, outside this repository |
 
 ## History
@@ -1318,7 +1366,7 @@ advantage of the discrete filter ends. R40 carries the rule found there, unchang
 other numbers of particles and to scoring against the simulated bit instead of a reference.
 R41 evaluates only the cells where that rule and the noise level disagree, or where the rule is suspected to fail.
 R42 asks what the five rounds before it had left out, whether this model needs sampling at all, and finds that it does not.
-R43 plans in the hybrid model instead of only filtering.
+R43 plans in the hybrid model instead of only filtering. R44 estimates its parameters, which every round before had taken as known.
 
 ## License and citation
 

@@ -12,6 +12,9 @@ Changelog; versioning: SemVer.
   platforms. With the plugin it fails everywhere.
 - `tests/conftest.py`: with `AIL_NO_SKIPS=1` (set in CI) an unexpected skip fails the session, so a shallow checkout can no
   longer turn the evidence chains into a green run that checked nothing.
+- `tests/conftest.py`: every test is followed by a comparison of all module constants with their values before it. The reason: two
+  fixtures (R42, R44) changed session counts or lengths for all later tests of their file; the tests of R44 passed in four processes
+  and failed in CI, in one. Both fixtures are repaired.
 - CI: the tests must leave the working tree unchanged; a newer push to a pull request cancels the older run; workflow audit
   with zizmor; Dependabot for the SHA-pinned actions (at most two pull requests, a week after a release at the earliest).
 
@@ -23,6 +26,16 @@ Changelog; versioning: SemVer.
   noise is tiny. Steps below 1/64 and grids of more than 4096 readings are now refused with a message.
 - Command-line tests, `verify_preregistration.py` and `mutation_probe.py` no longer hand their standard input to child
   processes; an invalid handle there stops them on Windows (WinError 6).
+
+### Added -- R44: estimating the hybrid model from its readings, pre-registered
+- `hybrid_fit.py`: `fit_hybrid` (maximum likelihood with the deterministic likelihood of `merged_filter`, or with `prior_sd` a posterior mode around
+  a guess), `likelihood_interval`, `likelihood_ratio`, `wald_interval`, `session_information` and `start_information` for planning the
+  number of sessions. CLI `hybrid-fit --sessions FILE` and `hybrid-sessions --plan ...`.
+- `scripts/hybrid_fit_campaign.py`, `docs/HYBRID_FIT_PROTOCOL.md`, `docs/HYBRID_FIT_RESULTS.json`, chain `r44`: H59 to H68, eight confirmed, one
+  undecided, one refuted. Findings N-96 to N-100 (FINDINGS section 19).
+- Changed after the registered run: `at_edge` names both rates where they can grow together without bound, and the upper end of their likelihood-ratio intervals
+  is then open. No estimate changed.
+- Tests: `tests/test_r44_fit.py`, `test_r44_cli.py`, `test_r44_runner.py`, `test_r44_results.py`. Mutants M113-M131 (131 in total).
 
 ### Added -- R43: planning with STOP in the hybrid model
 - `hybrid_plan.py`: `HybridPlanner` (best rule, value of every option, look-ahead rules, best fixed plan, evaluation of any

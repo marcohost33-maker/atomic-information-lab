@@ -1,18 +1,19 @@
 """Check the evidence chain of a pre-registered run from git history alone (R30, AIL-03 / AIL4-04).
 
 Usage:
-    python scripts/verify_preregistration.py [--repo DIR] [--chain r29|r33|r34|r37|r38|r39|r40|r41|r42|all] [--head REV]
+    python scripts/verify_preregistration.py [--repo DIR] [--chain CHAIN|all] [--head REV]
     python scripts/verify_preregistration.py [--repo DIR] [--prereg COMMIT] [--head REV]   (R29 files)
 
-Chains (R34b, R37 to R42): ``r29`` (default; protocol ``docs/ESTIMATOR_PROTOCOL.md``
+Chains (R34b, R37 to R42, R44): ``r29`` (default; protocol ``docs/ESTIMATOR_PROTOCOL.md``
 registered in ``1097c2d``), ``r33`` (``docs/PL_FALSIFICATION_PROTOCOL.md``, runner registered in
 ``01048a6``), ``r34`` (``docs/GAUSSIAN_PROTOCOL.md``, registered in ``f1eb353``), ``r37``
 (``docs/HYBRID_PROTOCOL.md``, registered in ``4d37fd3``), ``r38``
 (``docs/HYBRID_BLIND_PROTOCOL.md``, registered in ``2c4d883``), ``r39``
 (``docs/HYBRID_LADDER_PROTOCOL.md``, registered in ``1a5b211``), ``r40``
 (``docs/HYBRID_TRANSFER_PROTOCOL.md``, registered in ``73b049b``), ``r41``
-(``docs/HYBRID_CONTEST_PROTOCOL.md``, registered in ``b9b597c``) and ``r42``
-(``docs/HYBRID_MERGE_PROTOCOL.md``, registered in ``9106a62``); ``all`` checks every chain. C5 is
+(``docs/HYBRID_CONTEST_PROTOCOL.md``, registered in ``b9b597c``), ``r42``
+(``docs/HYBRID_MERGE_PROTOCOL.md``, registered in ``9106a62``) and ``r44``
+(``docs/HYBRID_FIT_PROTOCOL.md``, registered in ``96a924e``); ``all`` checks every chain. C5 is
 chain-specific; for ``r33`` it is not implemented and listed under ``not_checked`` instead of
 being counted as a pass. Prints a JSON report and exits 0 only if every check passes.
 
@@ -901,6 +902,12 @@ CHAINS = {
         "protocol": "docs/HYBRID_MERGE_PROTOCOL.md",
         "results": "docs/HYBRID_MERGE_RESULTS.json",
         "setting": _c5_r42,
+    },
+    "r44": {
+        "prereg": "96a924e0469f5af493643f86c9ac04333eb3375c",
+        "protocol": "docs/HYBRID_FIT_PROTOCOL.md",
+        "results": "docs/HYBRID_FIT_RESULTS.json",
+        "setting": _c5_r44,
     },
 }
 

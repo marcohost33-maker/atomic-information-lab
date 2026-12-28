@@ -293,4 +293,86 @@ without a prior 2 of 60 cases of the first seed still end below the best known m
 
 ## Deviations
 
-None so far.
+One, in a test, not in a rule, the runner or the estimator. It was found by CI and written down here while the run was under way and before any
+of its figures had been looked at.
+
+* **What.** `tests/test_r44_runner.py` was registered with a defect: the fixture that runs a small campaign had its `yield` inside the block that
+  shrinks the session counts, so that these also held for the tests after it. In one process
+  `test_protocol_quotes_the_exploration_as_stored` then computed H62 of the exploration with 12 instead of 24 sessions, 0.547 instead of the
+  1.094 quoted above, and failed. The two lines are repaired in the commit after the results.
+* **Why it was not seen.** The tests had been run in four processes before the registration, which spread the two tests over different ones.
+* **Effect on the run.** None: the runner is a process of its own, does not import the tests' fixtures and records its session counts, which
+  C5 compares with the table above. The quoted exploration figures are right.
+* **What follows.** `tests/conftest.py` now compares all module constants before and after every test. It found the same defect,
+  without an effect on any test so far, in `tests/test_r42_runner.py`.
+
+## Outcome (appended 2026-12-28, after the run; the rules above are unchanged)
+
+Run at the registration commit `96a924e` in a clean worktree, 2026-12-28T15:46:37Z to 16:36:53Z (50 minutes on four cores,
+200 CPU-minutes); results committed alone in `ee3a4ea`. The control passed: largest error of the judge 1.1e-4 nats,
+largest `|z|` of 15 tests 2.72.
+
+| ID | Stated | Verdict | Result |
+|---|---|---|---|
+| H59 | 0.97 | CONFIRMED | 191 of 192 cells |
+| H60 | 0.90 | CONFIRMED | 188 of 192 cells; bias 188 of 192 |
+| H61 | 0.99 | CONFIRMED | 55 to 9, p = 3.5e-9; mean 0.2844 against 0.1163 |
+| H62 | 0.94 | CONFIRMED | 1.117 (0.987 to 1.247) |
+| H63 | 0.78 | REFUTED | 2.761 (-0.815 to 6.338) |
+| H64 | 0.82 | CONFIRMED | 0.956 (0.943 to 0.970) |
+| H65 | 0.98 | CONFIRMED | 50 to 14, p = 7.1e-6; mean 0.1163 against 0.1018 |
+| H66 | 0.93 | CONFIRMED | 47 to 17, p = 2.3e-4; mean 0.0475 against 0.0217 |
+| H67 | 0.62 | REFUTED | 40 to 24, p = 0.06; mean 0.1163 against 0.1071 |
+| H68 | 0.99 | CONFIRMED | 61 to 3, p = 4.7e-15; mean 0.7874 against 0.1018 |
+
+The stated probabilities expected 8.92 confirmations of ten; there are 8. Their Brier score is 0.105 (0.083 would be
+expected if they were exactly right).
+
+Two are not confirmed. H67 is *not decided*: 40 base settings to 24, and Holm rejects in neither direction. H63 is refuted as registered: its interval is far too wide.
+
+**Post hoc: one estimate decides H63** (looked at after the verdicts were known; changes none of them). In base setting 2 at noise level 1.4 `merged` estimated
+`k01` as 525 where the truth is 0.28, and `k10` as 2.8 instead of 0.0075. Its square alone is 702 of the sum over all 450 planned quantities, the next largest is 12.
+The cause is a ridge. If both rates are large the bit is drawn anew at every reading and only their ratio matters, so that the likelihood stays level
+while both grow without bound. This happened in 3 of 192 cells with 24 sessions (base settings 2, 8 and 42) and in 4 of 192 with 8 sessions; with a guess as a
+prior in none. The likelihood-ratio interval of `k01` is open upwards there and contains the truth, but the registered version of `fit_hybrid` called the search
+converged and did not name the two rates in `at_edge`; the missing standard errors were the only hint. The module names them since this commit; no estimate changed.
+Without the three cells the mean square of H63 is 0.926 (0.758 to 1.094). Over all cells 427 of 450 estimates (94.9 %) lie within 1.96 planned
+standard errors of the truth. The planned standard errors are right for the bulk, and a mean of squares was the wrong measure for an estimator that can run away.
+
+**The one cell in which another search led higher** (H59): base setting 37 at noise level 5.6, 1.39 nats. The search ended at `k10` = 0; from the truth it reaches
+rates of 32 and 0.56, close to the same ridge and farther from the truth.
+
+Machine times are upper values: tests and drafts of the next round ran at low priority on the same four cores.
+
+Estimators on 24 sessions of 100 readings (`few`: 8 sessions): loss in nats per fresh session, mean and median over the cells; mean squared error of the
+probability of the written and of the current bit against the filter with the true parameters; cells with an estimate at an edge; CPU seconds per estimate:
+
+| Estimator | Loss | Written bit | Current bit | At an edge | Seconds |
+|---|---|---|---|---|---|
+| `merged` | 0.116 / 0.095 | 0.0475 | 0.0025 | 52 | 6.4 |
+| `one-gaussian` | 0.118 / 0.097 | 0.0473 | 0.0024 | 52 | 4.7 |
+| `linear` | 0.284 / 0.144 | 0.0664 | 0.0070 | 73 | 0.6 |
+| `few` | 0.320 / 0.256 | 0.1008 | 0.0049 | 97 | 2.4 |
+| `guess` | 0.102 / 0.083 | 0.0217 | 0.0020 | 0 | 5.3 |
+| `wrong-guess` | 0.107 / 0.083 | 0.0296 | 0.0019 | 0 | 5.1 |
+| `three` | 0.787 / 0.336 | 0.0444 | 0.0114 | 9 | 3.9 |
+| `nothing` | 28.387 / 11.133 | 0.0747 | 0.0831 | | |
+
+Parameters, estimated by `merged`: cells with the estimate at an edge, coverage of the 95 % intervals, Wald intervals that stay open, and
+sessions needed for a standard error of 20 % (median and quartiles over the cells, from the information at the true parameters):
+
+| Parameter | At an edge | Covered, likelihood ratio | Covered, Wald | Wald open | Sessions for 20 % |
+|---|---|---|---|---|---|
+| `k01` | 0 | 96.9 % | 96.9 % | 3 | 33 (18 to 71) |
+| `k10` | 5 | 96.9 % | 97.4 % | 8 | 32 (17 to 64) |
+| `prior_one` | 32 | 97.4 % | 97.4 % | 32 | 534 (239 to 1877) |
+| `bias_prior_var` | 15 | 94.3 % | 96.9 % | 18 | 83 (58 to 317) |
+| `bias_drift_var` | 2 | 92.7 % | 92.7 % | 5 | 5 (2 to 15) |
+
+Planned over needed sessions, planned from the guess and from an estimate of 8 sessions: median (5 % to 95 % quantile), and cells within a factor of 2:
+
+| Parameter | From the guess | Within 2 | From 8 sessions | Within 2 |
+|---|---|---|---|---|
+| `k01` | 0.30 (0.03 to 1.4) | 54 of 192 | 0.99 (0.42 to 2.8) | 159 of 188 |
+| `k10` | 0.34 (0.03 to 1.5) | 64 of 192 | 1.00 (0.57 to 3.1) | 154 of 178 |
+| `bias_drift_var` | 1.43 (0.10 to 5.2) | 63 of 192 | 0.99 (0.58 to 1.5) | 178 of 184 |

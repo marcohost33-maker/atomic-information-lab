@@ -586,6 +586,35 @@ def test_the_autoregression_is_searched_from_one_downwards():
 
 
 # ------------------------------------------------------------------ a guess instead of nothing
+def test_rates_that_grow_together_without_bound_are_named():
+    """If the bit is drawn anew at every reading only the ratio of the rates matters: no coordinate alone shows it."""
+    m = HybridModel(k01=60.0, k10=20.0, bias_prior_var=0.5, bias_drift_var=0.02)
+    data = draw_sessions(m, ("fast", "precise", "reference", "fast", "fast") * 4, 10, 3)
+    f = fit_hybrid(HybridModel(), data)  # in 6 of 16 such data sets the maximum lies on the ridge
+    assert f.converged and {"k01", "k10"} <= set(f.at_edge)
+    free = dict(zip(f.free, f.std_errors, strict=True))
+    assert free["k01"] is None and free["k10"] is None and 0.0 < free["bias_drift_var"] < 1.0
+    far = with_parameters(f.model, {n: 1000.0 * f.values[n] for n in ("k01", "k10")})
+    assert hybrid_log_likelihood(far, data) == pytest.approx(f.log_likelihood, abs=1e-4)
+    share = f.values["k01"] / (f.values["k01"] + f.values["k10"])
+    assert share == pytest.approx(0.75, abs=0.15)  # what the readings do tell
+    for name in ("k01", "k10"):
+        i = likelihood_interval(f, data, name)
+        assert i.high_open and i.high == inf and i.low > 0.0
+        assert wald_interval(f, name).high_open
+    # a guess that is believed keeps both where a session can see them
+    g = fit_hybrid(HybridModel(), data, prior_sd=1.0)
+    assert g.at_edge == () and None not in g.std_errors and g.values["k01"] < 60.0
+
+
+def test_one_rate_at_an_edge_or_alone_is_not_a_pair_without_bound():
+    data = draw_sessions(HybridModel(k01=60.0, k10=20.0), ("fast", "precise") * 8, 6, 5)
+    alone = fit_hybrid(HybridModel(k10=20.0), data, ("k01",))
+    assert alone.at_edge == () and alone.std_errors[0] is not None
+    calm = fit_hybrid(HybridModel(), draw_sessions(HybridModel(), ("fast", "precise") * 8, 6, 5), ("k01", "k10"))
+    assert calm.at_edge == () and None not in calm.std_errors
+
+
 def test_a_guess_keeps_the_estimate_off_the_edge_and_is_the_posterior_mode():
     data = [(("read",), (y,)) for y in (0.1, -0.2, 0.3, 0.05, -0.4, 0.2, 0.0, 0.1)]
     square = fsum(y * y for _plan, (y,) in data)

@@ -1,4 +1,4 @@
-"""The two test tools themselves: ``_fuzzy_libm`` (another math library) and ``AIL_NO_SKIPS`` (conftest)."""
+"""The test tools themselves: ``_fuzzy_libm`` (another math library) and the two guards of ``conftest.py``."""
 
 from __future__ import annotations
 
@@ -95,3 +95,53 @@ def test_a_skipped_module_counts_too(tmp_path):
     (tmp_path / "test_other.py").write_text("def test_runs():\n    pass\n", encoding="utf-8")
     run = _pytest(tmp_path, text, AIL_NO_SKIPS="1")
     assert run.returncode == 1 and "no results yet" in run.stdout
+
+
+LEAK = """
+import pytest
+import settings
+@pytest.fixture(scope="module")
+def small():
+    with pytest.MonkeyPatch.context() as mp:
+        mp.setattr(settings, "TRAIN", 12)
+        mp.setitem(settings.LIMITS, "low", 0)
+        {inside}
+    {outside}
+def test_with_small_numbers(small):
+    assert small == 24
+def test_registered_number():
+    assert settings.TRAIN == 24
+"""
+
+
+@pytest.mark.parametrize(
+    ("inside", "outside", "code"),
+    [("yield 2 * settings.TRAIN", "pass", 1), ("out = 2 * settings.TRAIN", "return out", 0)],
+)
+def test_a_constant_left_changed_is_reported_at_the_test_that_did_it(tmp_path, inside, outside, code):
+    """The defect of R44 in small. In the other order, or in two processes, the second test would pass."""
+    shutil.copy(TESTS / "conftest.py", tmp_path)
+    (tmp_path / "settings.py").write_text("TRAIN = 24\nLIMITS = {'low': 1}\nstate = 0\n", encoding="utf-8")
+    text = LEAK.format(inside=inside, outside=outside)
+    run = _pytest(tmp_path, text)
+    assert run.returncode == code
+    assert ("settings.TRAIN was 24 before this test and is 12 after it" in run.stdout) is (code == 1)
+    assert ("ERROR test_sample.py::test_with_small_numbers" in run.stdout) is (code == 1)
+
+
+def test_a_changed_entry_is_seen_and_a_restored_or_lower_case_one_is_not(tmp_path):
+    shutil.copy(TESTS / "conftest.py", tmp_path)
+    (tmp_path / "settings.py").write_text("TRAIN = 24\nLIMITS = {'low': 1}\nstate = 0\n", encoding="utf-8")
+    text = """
+import settings
+def test_entry():
+    settings.LIMITS["low"] = 0
+def test_restored(monkeypatch):
+    monkeypatch.setitem(settings.LIMITS, "low", 5)
+    monkeypatch.setattr(settings, "TRAIN", 1)
+def test_lower_case():
+    settings.state = 1
+"""
+    run = _pytest(tmp_path, text)
+    assert run.returncode == 1 and "3 passed, 1 error" in run.stdout
+    assert "settings.LIMITS was {'low': 1} before this test and is {'low': 0} after it" in run.stdout

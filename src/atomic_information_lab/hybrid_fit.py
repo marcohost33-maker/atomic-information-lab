@@ -47,6 +47,12 @@ then runs towards minus infinity on a likelihood that turns flat. A coordinate i
 the log-likelihood by less than ``TOLERANCE``. Before the search ends, every coordinate is tried at the edges of its
 range, and a held one at its starting value. What stays held is named in ``at_edge``; no standard error is given for it.
 
+The two rates have an edge in common, which no single coordinate shows. If both are large the bit is drawn anew at
+every reading, only their ratio matters, and the likelihood is a level ridge along which both grow without bound.
+Where moving them there together costs less than ``TOLERANCE`` both are named in ``at_edge``: the numbers in
+``values`` then say nothing but their ratio. In the registered run of R44 this happened in 3 of 192 cells, with rates
+up to 1900 times the truth; the version registered there did not name them. A guess with ``prior_sd`` prevents it.
+
 What a session can say at most
 ------------------------------
 ``prior_one`` and ``bias_prior_var`` describe the start of a session only. Even someone who saw ``x0`` and the first
@@ -391,6 +397,7 @@ class HybridFit:
     for ``"linear"``, whose scores are not differences of a martingale, so that their outer products estimate nothing.
     ``at_edge`` names the parameters whose estimate is an edge of their range up to ``TOLERANCE`` (a rate or a
     variance of zero, ``bias_ar`` of one, ``prior_one`` of zero or one); ``values`` then holds a number close to it.
+    Both ``k01`` and ``k10`` are named if they could grow together without bound; only their ratio is then an estimate.
     ``information`` is the sum of the outer products of the scores, in the order of ``free``.
     """
 
@@ -685,6 +692,16 @@ def _edges(target: _Target, j: int) -> list[float]:
     return [target.lower[j], target.upper[j]]
 
 
+def _rates_without_bound(target: _Target, best: Sequence[float]) -> tuple[int, ...]:
+    """The two rates, if carrying them together to the end of the range costs less than ``TOLERANCE``."""
+    if not {"k01", "k10"} <= set(target.free):
+        return ()
+    pair = target.free.index("k01"), target.free.index("k10")
+    shift = min(target.upper[j] - best[j] for j in pair)
+    far = [v + shift if j in pair else v for j, v in enumerate(best)]
+    return pair if shift > 0.0 and target.value(far) > target.value(best) - TOLERANCE else ()
+
+
 def fit_hybrid(
     start: HybridModel,
     sessions: Iterable,
@@ -742,19 +759,20 @@ def fit_hybrid(
     if kind == "merged":
         target, found = climb("merged", found.u)
         iterations += found.iterations
-    inside = [j for j in range(len(names)) if j not in found.held]
+    rates = _rates_without_bound(target, found.u)  # one of them stands for their ratio in the information below
+    inside = [j for j in range(len(names)) if j not in found.held and j not in rates[1:]]
     errors: list[float | None] = [None] * len(names)
     if found.info and kind != "linear":
         part = [[found.info[a][b] for b in inside] for a in inside]
         for a, j in enumerate(inside):
             column = _solve(part, [1.0 if b == a else 0.0 for b in range(len(inside))])
-            errors[j] = sqrt(column[a]) if column is not None and column[a] > 0.0 else None
+            errors[j] = sqrt(column[a]) if column is not None and column[a] > 0.0 and j not in rates else None
     return HybridFit(
         target.model(found.u),
         names,
         found.value + target.penalty(found.u),
         tuple(errors),
-        tuple(names[j] for j in sorted(found.held)),
+        tuple(names[j] for j in sorted(found.held.union(rates))),
         found.converged,
         found.reason,
         iterations,
@@ -849,10 +867,12 @@ def likelihood_interval(fit: HybridFit, sessions: Iterable, name: str, level: fl
 
     The signed root of the statistic is nearly linear in the coordinate, so a secant finds each end in a few steps. An
     end is open if the statistic stays below the quantile up to the edge of the range (a variance that the
-    readings cannot tell from zero).
+    readings cannot tell from zero). The upper end of a rate is also open if both rates could grow together without
+    bound; the end of the range is then met by one of them, and says nothing about the other.
     """
     j = _own(fit, name, level)
     target, best = _refit(fit, sessions)
+    endless = j in _rates_without_bound(target, best)
     root = sqrt(chi2_1_quantile(level))
     reach = root * (fit.std_errors[j] or 1.0)
 
@@ -884,7 +904,8 @@ def likelihood_interval(fit: HybridFit, sessions: Iterable, name: str, level: fl
                 return v
         return near
 
-    return _interval(name, level, end(-1.0, target.lower[j]), end(1.0, target.upper[j]), "likelihood-ratio")
+    high = None if endless else end(1.0, target.upper[j])
+    return _interval(name, level, end(-1.0, target.lower[j]), high, "likelihood-ratio")
 
 
 # ---------------------------------------------------------------------------------------------

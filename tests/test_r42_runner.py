@@ -283,7 +283,9 @@ def small(tmp_path_factory):
         first = hm.run(hm.PILOT_SEED, sessions, path, 1, bases)
         lines = path.read_bytes().splitlines(keepends=True)
         path.write_bytes(b"".join(lines[: len(lines) // 2]))
-        yield first, hm.run(hm.PILOT_SEED, sessions, path, 1, bases), hm.work_list(bases, sessions, hm.PILOT_SEED)
+        second = hm.run(hm.PILOT_SEED, sessions, path, 1, bases)
+        work = hm.work_list(bases, sessions, hm.PILOT_SEED)
+    return first, second, work
 
 
 def test_a_resumed_run_gives_the_same_numbers(small):

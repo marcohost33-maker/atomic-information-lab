@@ -1002,6 +1002,13 @@ MUTANTS = {
         "poor starting values are mistaken for readings that say nothing",
         {FIT: "guard"},
     ),
+    "M131_endless_rates_not_named": (
+        FIT_FILE,
+        "    return pair if shift > 0.0 and target.value(far)",
+        "    return () if shift > 0.0 and target.value(far)",
+        "rates of any size are reported as estimates although only their ratio matters",
+        {FIT: "relation"},
+    ),
 }
 # Rough wall time of one run of each suite in seconds (Linux, Python 3.13, measured 2026-11-30).
 # Only used to balance shards; a wrong figure costs balance, never coverage. A suite missing here

@@ -933,7 +933,32 @@ still differs is that of `k01` = 2.275. The three are `k01` = 2.275, `error:prec
 the check of the other nine refuted it. What the last bit still decides: at a point where both searches are stuck the value itself can differ (`k01` = 2.275: 8e-5 relative).
 Such points are flagged and enter no figure.
 
-## 19. Not checked
+## 19. R44 estimating the hybrid model from its readings (2026-12-28, same-family)
+
+`src/atomic_information_lab/hybrid_fit.py`, `scripts/hybrid_fit_campaign.py`, `docs/HYBRID_FIT_PROTOCOL.md`, `docs/HYBRID_FIT_RESULTS.json`. H59 to H68 were
+registered with stated probabilities in `96a924e` (base seed 4420261228); the results file was committed alone in `ee3a4ea`, the direct child of the registration
+(chain `r44`: C1–C5 pass). 64 new base settings at three noise levels, 192 cells, each with 24 sessions of 100 readings, all five parameters unknown and every
+search started from the same guess. The control passed: largest error of the judge 1.1e-4 nats, largest `|z|` of 15 tests 2.72.
+
+| ID | Finding | Verdict | Evidence |
+|---|---|---|---|
+| N-96 | Maximum likelihood with the deterministic filter estimates the hybrid model about as well as the large-sample law says. The loss of 24 sessions is 0.116 nats per fresh session, 1.117 (0.987 to 1.247) times `d / (2N)`; 95 % likelihood-ratio intervals cover in 95.6 % (94.3 % to 97.0 %). The search missed a higher maximum by more than 0.1 nats in one cell of 192. | confirmed as registered (H59, H62, H64) | `docs/HYBRID_FIT_RESULTS.json`, `tests/test_r44_results.py` |
+| N-97 | One Gaussian per value of the bit is enough for estimating, the linear model is not. The estimate of `one-gaussian` costs at most 0.25 nats of the training log-likelihood in 188 of 192 cells, and the square of its lasting bias is at most a two-hundredth of the variance of one session in 188 of 192. Treating the bit as linear-Gaussian noise more than doubles the mean loss (0.284 against 0.116; 55 base settings to 9). | confirmed as registered (H60, H61) | as above |
+| N-98 | A guess used as a prior (`prior_sd` = 2) helps most where the readings say least. It lowers the loss from 0.116 to 0.102 (50 to 14) and halves the squared error of the written bit, from 0.0475 to 0.0217 (47 to 17). Keeping the two parameters of the start fixed at the same guess is no substitute: the loss is then 0.787 (3 to 61). Whether a guess that is wrong by a factor of 7.4 in every parameter still helps is not decided (40 to 24, p = 0.06); its mean loss, 0.107, was not higher. | confirmed as registered (H65, H66, H68); last sentence: H67 not decided | as above |
+| N-99 | The number of sessions can be planned, but not from a guess. Planned from the guess it is within a factor of 2 of the number needed in 54, 64 and 63 of 192 cells (`k01`, `k10`, `bias_drift_var`); planned from the estimate of 8 sessions in 159 of 188, 154 of 178 and 178 of 184. For a standard error of 20 % the median cell needs 33, 32 and 5 sessions, 83 for `bias_prior_var` and 534 for `prior_one`. | measured, no prediction | as above |
+| N-100 | The two rates have an edge in common, a ridge on which both grow without bound and only their ratio is determined. The estimate ran up this ridge in 3 of 192 cells, once to `k01` = 525 for a true 0.28, and the registered module reported it as converged, without naming the rates in `at_edge`. This one estimate refutes H63: the mean square of the errors in units of the planned standard error is 2.761 (-0.815 to 6.338) with it, 0.926 (0.758 to 1.094) without the three cells. Of all 450 planned quantities 94.9 % lie within 1.96 planned standard errors. | H63 refuted as registered; cause found post hoc; defect in the report repaired | as above; `tests/test_r44_fit.py`, mutant M131 |
+
+**Self-critique.** (1) H63 was a mean of squares for an estimator without a finite variance in log coordinates: the pilot runs, 60 cells each, had not shown the ridge, and the
+rule had no protection against it. A share within the planned interval would have been the right measure. (2) One plan of five actions repeated twenty times, one
+guess, `bias_ar` and all noise and back-action values known. (3) Everything here assumes that the readings come from the model. (4) The registered
+test file had a defect that CI found during the run (protocol, *Deviations*). (5) Protocol, code and evaluation come from the same model family.
+
+Mutants M113–M131 (`hybrid_fit.py`).
+
+Not checked in R44: readings from another model than the assumed one (a check for that is the next step); other plans, also those chosen for estimation; more than
+24 sessions; estimating noise and back-action, which the module offers.
+
+## 20. Not checked
 
 R6 figures, rounds R1–R7, the literature list of the earlier report, any
 statement about other projects, Python < 3.12.
