@@ -68,16 +68,16 @@ FRESH = 60  # sessions on which the cost of an error is measured
 KNOWN_SESSIONS = 6  # negative control: sessions of the exact test with known parameters
 ALPHA = 0.05  # level of every check
 STREAM = {"data": 1, "check": 2, "fresh": 3, "known": 4, "control": 5}
-WRONG = {  # inside the family: the parameter that is wrong, and its true value over the assumed one
-    "noise_reference": ("noise:reference", 1.5),
-    "noise_fast": ("noise:fast", 1.25),
-    "backaction": ("backaction:precise", 2.5),
-    "returning": ("bias_ar", 0.97),
+WRONG = {  # inside the family: the parameter that is wrong, of which instrument, and its true over its assumed value
+    "noise_common": ("noise", "common", 1.25),
+    "noise_rare": ("noise", "rare", 1.5),
+    "backaction": ("backaction", "common", 2.5),
+    "returning": ("bias_ar", None, 0.97),
 }
 OUTSIDE = ("glitch", "gain", "day")
 KINDS = ("right", *WRONG, *OUTSIDE)
 GLITCH = (0.01, 4.0)  # share of the readings, and size in standard deviations of the noise
-GAIN = ("fast", 0.85)  # this instrument shows a one as 0.85
+GAIN = 0.85  # the most frequent instrument that sees the bit shows a one as 0.85
 DAY = 2.0  # factor on the noise of every instrument in the first session
 GROSS = 3.0  # positive control: the noise of every instrument in every session
 
@@ -110,20 +110,32 @@ def with_noise(model, factor: float):
     return hf.with_parameters(model, {f"noise:{a.name}": factor * a.noise_var for a in model.actions})
 
 
-def laboratory(model, kind: str, session: int):
+def instrument(model, plan, which: str) -> str:
+    """The ``common`` or ``rare`` instrument of a plan, or the most frequent one that ``sees`` the bit; ties by name."""
+    blind = {a.name for a in model.actions if a.reads_reference}
+    used = sorted(set(plan) - blind if which == "sees" else set(plan))
+    return min(used, key=lambda a: plan.count(a) if which == "rare" else -plan.count(a))
+
+
+def wrong_parameter(model, plan, kind: str) -> str:
+    name, which, _factor = WRONG[kind]
+    return name if which is None else f"{name}:{instrument(model, plan, which)}"
+
+
+def laboratory(model, plan, kind: str, session: int):
     """The model that produces session ``session`` in a laboratory of this kind, as far as it is one of the family."""
     if kind in WRONG:
-        name, factor = WRONG[kind]
-        return hf.with_parameters(model, {name: factor * hf.hybrid_parameters(model)[name]})
+        name = wrong_parameter(model, plan, kind)
+        return hf.with_parameters(model, {name: WRONG[kind][2] * hf.hybrid_parameters(model)[name]})
     if kind == "day" and session == 0:
         return with_noise(model, DAY)
     return model
 
 
 def readings(model, plan, kind: str, session: int, seed: int) -> tuple[float, ...]:
-    s = simulate_session(laboratory(model, kind, session), plan, seed)
+    s = simulate_session(laboratory(model, plan, kind, session), plan, seed)
     if kind == "gain":
-        name, shown = GAIN
+        name, shown = instrument(model, plan, "sees"), GAIN
         return tuple(
             y - (1.0 - shown) * x if a == name else y for y, x, a in zip(s.readings, s.states, plan, strict=True)
         )
@@ -145,16 +157,21 @@ def quick(nominal) -> float:
     return min(1.0, len(nominal) * min(nominal))
 
 
-def knowing(model, kind: str, data, fitted) -> dict:
+def knowing(model, plan, kind: str, data, fitted) -> dict:
     """Likelihood-ratio test of the one parameter that is wrong, estimated together with the others from the truth."""
-    name = WRONG[kind][0]
-    real = hf.hybrid_parameters(laboratory(model, kind, 0))
+    name = wrong_parameter(model, plan, kind)
+    real = hf.hybrid_parameters(laboratory(model, plan, kind, 0))
     names = (*FREE, name)
     u = [hf._to_coordinate(n, real[n]) for n in names]
     target = hf._Target(model, data, names, "one-gaussian", 1.0, u, None)
     found = hf._maximise(target, u, guess=u)
     ratio = 2.0 * (found.value - hf.hybrid_log_likelihood(fitted, data, likelihood="one-gaussian"))
-    return {"ratio": ratio, "p_value": erfc(sqrt(max(0.0, ratio) / 2.0)), "converged": found.converged}
+    return {
+        "parameter": name,
+        "ratio": ratio,
+        "p_value": erfc(sqrt(max(0.0, ratio) / 2.0)),
+        "converged": found.converged,
+    }
 
 
 def _work(job) -> dict:
@@ -191,9 +208,9 @@ def _work(job) -> dict:
         "p_quick": quick(nominal),
     }
     if kind in WRONG:
-        out["knowing"] = knowing(model, kind, data, fitted)
+        out["knowing"] = knowing(model, plan, kind, data, fitted)
     if kind in WRONG or kind == "right":
-        real = laboratory(model, kind, 0)
+        real = laboratory(model, plan, kind, 0)
         fresh = [
             (plan, simulate_session(real, plan, stream_seed(seed, STREAM["fresh"], *where, i)).readings)
             for i in range(FRESH)
@@ -283,7 +300,7 @@ def compare(cells: list[dict], kinds, more: str, less: str) -> dict:
 
 
 def named(cell: dict) -> bool:
-    return cell["measures"]["assumption"]["where"] == WRONG[cell["kind"]][0]
+    return cell["measures"]["assumption"]["where"] == cell["knowing"]["parameter"]
 
 
 def decide(cells: list[dict]) -> dict:
@@ -433,7 +450,7 @@ def run(seed: int, bases: list[dict], journal: Path, jobs: int = 1) -> dict:
             "alpha": ALPHA,
             "wrong": {k: list(v) for k, v in WRONG.items()},
             "glitch": list(GLITCH),
-            "gain": list(GAIN),
+            "gain": GAIN,
             "day": DAY,
             "gross": GROSS,
             "level": LEVEL,
