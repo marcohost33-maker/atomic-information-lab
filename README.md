@@ -1141,7 +1141,7 @@ chain `r45`): 24 sessions of 100 readings, five estimated parameters, right labo
   z-scores (`|z| ≤ 5`; measured null 2.0–2.7, wrong stories 28–91). This is
   the only check that sees a consistent transcription error such as swapped
   rates.
-* **Reproducible mutation probe** (`scripts/mutation_probe.py`, four sharded CI jobs balanced by measured suite cost, `--shard K/N`):
+* **Reproducible mutation probe** (`scripts/mutation_probe.py`, four sharded CI jobs balanced by measured suite cost, `--shard K/N`, each running four suites at a time, `--jobs N`):
   148 mutants (model, planner, retention, identifiability, estimator, profile likelihood, the
   Gaussian line, the hybrid line with its merged filter and its planner, the session-paired statistics and the cluster-level tests; the
   count is pinned by a test) are applied to a copy of `src/`; each

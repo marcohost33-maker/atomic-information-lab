@@ -22,6 +22,9 @@ it measured nothing.
 A baseline run of the unmutated copy must pass every suite, and each run
 checks that the package it imported is the mutated copy, so a kill cannot
 come from a broken setup or a stale installed package.
+
+With ``--jobs N`` N suites run at the same time, each on a copy of its own. The time limits come from
+baselines that ran under the same load. Progress goes to stderr, so that a cancelled job leaves a trace.
 """
 
 from __future__ import annotations
@@ -35,6 +38,7 @@ import sys
 import tempfile
 import time
 import xml.etree.ElementTree as ET
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -1131,9 +1135,10 @@ MUTANTS = {
         {CHECK: "relation"},
     ),
 }
-# Rough wall time of one run of each suite in seconds (Linux, Python 3.13, measured 2026-11-30).
+# Rough wall time of one run of each suite in seconds (Linux, Python 3.13, measured 2026-12-28).
 # Only used to balance shards; a wrong figure costs balance, never coverage. A suite missing here
-# fails tests/test_mutation_probe.py, so a new suite gets a weight when it gets a mutant.
+# fails tests/test_mutation_probe.py, so a new suite gets a weight when it gets a mutant. A suite that
+# grows needs a new figure: the probe prints the time of every baseline.
 SUITE_COST = {
     METAMORPHIC: 1.2,
     SIMULATION: 2.9,
@@ -1150,14 +1155,14 @@ SUITE_COST = {
     HYBRID: 7.0,
     PAIRED: 3.5,
     RATIO: 0.8,
-    TOOLS: 0.3,
-    ESS: 0.3,
-    CLUSTER: 1.2,
-    FREE: 0.8,
+    TOOLS: 0.7,
+    ESS: 0.7,
+    CLUSTER: 2.1,
+    FREE: 6.1,
     MERGE: 4.0,
     PLAN: 10.0,
-    FIT: 30.0,
-    CHECK: 25.0,
+    FIT: 39.0,
+    CHECK: 91.0,
 }
 
 
@@ -1263,26 +1268,37 @@ def _run_suite(src: Path, suite: str, work: Path, limit: float = BASELINE_LIMIT)
     return "survives", [], executed
 
 
-def probe(mutant_ids=None) -> dict:
+def _say(text: str) -> None:
+    print(text, file=sys.stderr, flush=True)
+
+
+def probe(mutant_ids=None, jobs: int = 1) -> dict:
+    if type(jobs) is not int or jobs < 1:
+        raise ValueError("jobs must be a positive integer")
     ids = list(MUTANTS) if mutant_ids is None else list(mutant_ids)
     unknown = set(ids) - set(MUTANTS)
     if unknown:
         raise ValueError(f"unknown mutants: {sorted(unknown)}")
-    suites = sorted({s for i in ids for s in MUTANTS[i][4]})
-    results = {}
+    suites = sorted({s for i in ids for s in MUTANTS[i][4]}, key=lambda s: (-SUITE_COST[s], s))
+    size, limit = {}, {}
     with tempfile.TemporaryDirectory(prefix="ail-mutation-") as tmp:
         work = Path(tmp)
-        src = _copy_src(work / "baseline")
-        size, limit = {}, {}
-        for suite in suites:
+
+        def baseline(suite: str) -> None:
+            own = work / f"baseline-{suites.index(suite)}"
+            src = _copy_src(own)
             start = time.perf_counter()
-            verdict, failed, size[suite] = _run_suite(src, suite, work)
-            limit[suite] = hang_limit(time.perf_counter() - start)
+            verdict, failed, size[suite] = _run_suite(src, suite, own)
+            seconds = time.perf_counter() - start
+            limit[suite] = hang_limit(seconds)
             if verdict != "survives":
                 raise RuntimeError(f"baseline is not green for {suite}: {verdict} {failed[:5]}")
-        for mid in ids:
+            _say(f"baseline {suite}: {seconds:.1f} s")
+
+        def mutant(mid: str) -> dict:
             rel, old, new, what, expected = MUTANTS[mid]
-            src = _copy_src(work / mid)
+            own = work / mid
+            src = _copy_src(own)
             target = src / rel
             text = target.read_text(encoding="utf-8")
             if text.count(old) != 1:
@@ -1290,12 +1306,19 @@ def probe(mutant_ids=None) -> dict:
             target.write_text(text.replace(old, new), encoding="utf-8")
             row = {"breaks": what, "suites": {}}
             for suite, want in expected.items():
-                verdict, failed, executed = _run_suite(src, suite, work, limit[suite])
+                verdict, failed, executed = _run_suite(src, suite, own, limit[suite])
                 if verdict == "survives" and executed != size[suite]:
                     raise RuntimeError(f"{mid}: {suite} executed {executed} tests, the baseline {size[suite]}")
                 row["suites"][suite] = {"expected": want, "observed": verdict, "failed_tests": len(failed)}
             row["as_expected"] = all(v["expected"] == v["observed"] for v in row["suites"].values())
-            results[mid] = row
+            _say(f"{mid}: {'as expected' if row['as_expected'] else 'NOT AS EXPECTED'}")
+            return row
+
+        with ThreadPoolExecutor(jobs) as pool:  # threads only wait: every suite is a process of its own
+            list(pool.map(baseline, suites))
+            longest_first = sorted(ids, key=lambda m: (-mutant_cost(m), m))
+            rows = dict(zip(longest_first, pool.map(mutant, longest_first), strict=True))
+    results = {mid: rows[mid] for mid in ids}
     return {
         "schema": SCHEMA,
         "baseline": "green",
@@ -1308,6 +1331,7 @@ def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("mutants", nargs="*", help="mutant ids (default: all)")
     parser.add_argument("--shard", default=None, metavar="K/N", help="run only shard K of N (CI matrix)")
+    parser.add_argument("--jobs", type=int, default=1, metavar="N", help="suites run at the same time (default: 1)")
     args = parser.parse_args()
     try:
         if args.shard is not None:
@@ -1319,7 +1343,7 @@ def main() -> int:
             ids = shard(int(parts[0]), int(parts[1]))
         else:
             ids = args.mutants or None
-        out = probe(ids)
+        out = probe(ids, args.jobs)
     except (ValueError, RuntimeError) as exc:
         print(json.dumps({"schema": SCHEMA, "verdict": "fail", "error": str(exc)}, sort_keys=True))
         return 2

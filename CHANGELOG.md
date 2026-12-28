@@ -39,6 +39,8 @@ Changelog; versioning: SemVer.
 - `hybrid-check` prints a note when the quick check is used on fewer than 200 readings.
 - Tests: `tests/test_r45_check.py`, `test_r45_runner.py`, `test_r45_results.py`. Mutants M132-M148 (148 in total).
 - CI: the four test jobs run in four processes. In one process the suite had outgrown the 20-minute limit on Windows.
+- `scripts/mutation_probe.py --jobs N` runs several suites at a time, each on its own copy, and reports progress on stderr. With 148 mutants one CI shard had run into the 45-minute limit on one core.
+  `SUITE_COST` measured again.
 
 ### Added -- R44: estimating the hybrid model from its readings, pre-registered
 - `hybrid_fit.py`: `fit_hybrid` (maximum likelihood with the deterministic likelihood of `merged_filter`, or with `prior_sd` a posterior mode around
