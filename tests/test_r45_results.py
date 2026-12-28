@@ -28,10 +28,8 @@ import pytest
 ROOT = Path(__file__).resolve().parents[1]
 PROTOCOL = "docs/HYBRID_CHECK_PROTOCOL.md"
 RESULTS = "docs/HYBRID_CHECK_RESULTS.json"
-REGISTRATION = "0" * 40
-RESULTS_COMMIT = "0" * 40
-if not (ROOT / RESULTS).exists():
-    pytest.skip("the registered run has not produced its results yet", allow_module_level=True)
+REGISTRATION = "38d665d34284464af6ec0eded76dacf04ed6bd70"
+RESULTS_COMMIT = "c210f693b7928ca6abf8f64c4dd3a094e6630b6d"
 
 SEED = 4520261228
 KINDS = ("right", "noise_common", "noise_rare", "backaction", "returning", "glitch", "gain", "day")
