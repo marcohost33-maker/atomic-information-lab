@@ -13,7 +13,7 @@ from statistics import NormalDist
 
 import pytest
 from _hybrid_grid import grid_filter
-from _hybrid_oracle import _cholesky, _covariances, _forward, _paths, _shift, posterior
+from _hybrid_oracle import _cholesky, _covariances, _forward, _paths, _shift, posterior, transition
 
 from atomic_information_lab.gaussian import GaussianAction
 from atomic_information_lab.hybrid import HybridModel, simulate_session
@@ -133,6 +133,36 @@ def test_one_gaussian_likelihood_is_exact_for_one_reading_and_close_after_many(n
     assert 1e-9 < abs(gap) < 0.5  # an approximation, not the same thing
 
 
+def kim(params, plan, ys):
+    """One Gaussian per value of the bit, written with raw moments: mass, sum of w E[b], sum of w E[b**2]."""
+    rho, q = params["bias_ar"], params["bias_drift_var"]
+    share, var = params["prior_one"], params["bias_prior_var"]
+    state, total = [(1.0 - share, 0.0, var), (share, 0.0, var)], 0.0
+    for name, y in zip(plan, ys, strict=True):
+        beta, noise, is_ref = params["actions"][name]
+        move, new = transition(params["k01"], params["k10"], beta), [[0.0, 0.0, 0.0], [0.0, 0.0, 0.0]]
+        for x, (w, m, v) in enumerate(state):
+            for z in (0, 1):
+                ahead, spread, seen = rho * m, rho * rho * v + q, y - (0.0 if is_ref else z)
+                p = w * move[x][z] * NormalDist(ahead, sqrt(spread + noise)).pdf(seen)
+                precision = 1.0 / spread + 1.0 / noise
+                mean = (ahead / spread + seen / noise) / precision
+                for k, moment in enumerate((1.0, mean, mean * mean + 1.0 / precision)):
+                    new[z][k] += p * moment
+        mass = new[0][0] + new[1][0]
+        total += log(mass)
+        state = [(s0 / mass, s1 / s0, s2 / s0 - (s1 / s0) ** 2) for s0, s1, s2 in new]
+    return total
+
+
+@pytest.mark.parametrize("name", MODELS)
+def test_one_gaussian_likelihood_keeps_mass_mean_and_variance_of_each_bit(name):
+    m, plan = MODELS[name], CYCLE * 6
+    ys = simulate_session(m, plan, 31).readings
+    want = kim(oracle_parameters(m), plan, ys)
+    assert hybrid_log_likelihood(m, [(plan, ys)], likelihood="one-gaussian") == pytest.approx(want, abs=1e-9)
+
+
 @pytest.mark.parametrize("likelihood", LIKELIHOODS)
 def test_exchanging_the_two_values_of_the_bit_changes_nothing(likelihood):
     for i, m in enumerate(MODELS.values()):
@@ -239,6 +269,13 @@ def test_visible_bits_give_their_share_and_reach_the_bound_of_a_session():
     assert f.std_errors[0] == pytest.approx(sqrt(80 / (ones * (80 - ones))), rel=0.02)
     known = session_information(truth, ("read",), ("prior_one",), sessions=2000)
     assert known.information[0][0] == pytest.approx(start_information(truth)["prior_one"], rel=0.08)
+
+
+def test_a_visible_offset_tells_its_variance_as_well_as_anything_can():
+    truth = still(noise=1e-4)  # the first offset itself is read
+    known = session_information(truth, ("read",), ("bias_prior_var",), sessions=2000)
+    assert known.information[0][0] == pytest.approx(start_information(truth)["bias_prior_var"], rel=0.2)
+    assert start_information(still(bias_prior_var=0.0))["bias_prior_var"] == 0.0
 
 
 def test_only_ones_put_the_share_at_its_upper_edge():
@@ -353,9 +390,9 @@ def test_a_corrected_matrix_reproduces_the_last_change_and_stays_positive():
         _cholesky(b)  # raises if not positive definite
         assert start[0] == [1.0, 0.0, 0.0]
         damped = _corrected(start, [(step, [-v for v in fall])])  # curved the wrong way: a fifth of the prediction
-        _cholesky(damped)
         along = fsum(a * p * b for a, row in zip(step, damped, strict=True) for p, b in zip(row, step, strict=True))
         assert along == pytest.approx(0.2 * fsum(a * a for a in step), rel=1e-9)
+        _cholesky(damped)
 
 
 def test_a_fixed_coordinate_stays():
