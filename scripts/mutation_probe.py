@@ -344,8 +344,8 @@ MUTANTS = {
     ),
     "M39_converged_beats_lower": (
         PL_FILE,
-        "        if best is None or v < best[0] or (v == best[0] and ok and not best[2]):",
-        "        if best is None or (ok and not best[2]) or (ok == best[2] and v < best[0]):",
+        "        if best is None or _prefer(run[0], run[2], best[0], best[2]):",
+        "        if best is None or (run[2] and not best[2]) or (run[2] == best[2] and run[0] < best[0]):",
         "of two starts a converged but higher local minimum replaces a lower value (R32 behaviour)",
         {PL: "relation"},
     ),
@@ -365,7 +365,7 @@ MUTANTS = {
     ),
     "M42_no_backward_sweep": (
         PL_FILE,
-        "        if 2.0 * v < cur.statistic:",
+        "        if _prefer(2.0 * v, ok, cur.statistic, cur.converged):",
         "        if False:",
         "only the forward continuation runs; a point stuck in a higher valley stays there",
         {PL: "relation"},
@@ -866,6 +866,13 @@ MUTANTS = {
         "for new, chance in ((0, 1.0 - p01), (1, p01)) if x == 0 else ((0, p01), (1, 1.0 - p01)):",
         "the last reading uses the 0->1 rate for both directions",
         {PLAN: "relation"},
+    ),
+    "M112_rounding_beats_converged": (
+        PL_FILE,
+        "    if ok != old_ok and abs(v - old) <= _INNER_DECREMENT * min(v, old):\n        return ok\n",
+        "",
+        "a stuck run that is lower by rounding alone takes the flag from a converged one (N-95)",
+        {PL: "relation"},
     ),
 }
 # Rough wall time of one run of each suite in seconds (Linux, Python 3.13, measured 2026-11-30).

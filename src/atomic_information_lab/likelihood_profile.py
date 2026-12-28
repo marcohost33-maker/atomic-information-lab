@@ -327,14 +327,26 @@ def _best_of(truth, design, name, value, nuis, starts, target):
     Every feasible point bounds the minimum from above, so the lower value is always the better
     estimate of the profile -- a higher value that happens to be a converged local minimum must never
     replace it. If the lowest run did not converge, the point is reported as not converged and enters no
-    figure.
+    figure. "Lower" means lower by more than the inner search resolves (``_prefer``).
     """
     best = None
     for s in starts:
-        v, th, ok, why = _inner(truth, design, name, value, nuis, s, target)
-        if best is None or v < best[0] or (v == best[0] and ok and not best[2]):
-            best = (v, th, ok, why)
+        run = _inner(truth, design, name, value, nuis, s, target)
+        if best is None or _prefer(run[0], run[2], best[0], best[2]):
+            best = run
     return best
+
+
+def _prefer(v: float, ok: bool, old: float, old_ok: bool) -> bool:
+    """Whether a run with divergence ``v`` replaces one with ``old``.
+
+    A converged run is right to ``_INNER_DECREMENT`` relative. Within that distance two values are the same minimum and
+    the converged run counts: otherwise a stuck run that is lower by rounding alone takes the flag away from
+    it, and the last bit of ``exp`` and ``log`` decides which points enter a plateau (finding N-95).
+    """
+    if ok != old_ok and abs(v - old) <= _INNER_DECREMENT * min(v, old):
+        return ok
+    return v < old
 
 
 @dataclass(frozen=True)
@@ -419,7 +431,7 @@ def _scan(truth, design, free, name, offsets, sign):
     for k in range(len(out) - 2, -1, -1):
         cur, outer = out[k], out[k + 1]
         v, th, ok, why = _best_of(truth, design, name, cur.value, nuis, [dict(outer.nuisance)], target)
-        if 2.0 * v < cur.statistic:
+        if _prefer(2.0 * v, ok, cur.statistic, cur.converged):
             out[k] = ProfilePoint(cur.value, 2.0 * v, ok, why, tuple(sorted(th.items())))
     return out
 

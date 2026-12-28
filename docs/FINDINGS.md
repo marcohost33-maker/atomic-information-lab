@@ -913,19 +913,25 @@ and noise are invented. (3) The first version of N-92 said that the greedy rule 
 model. That was wrong: a reference reading also acts on the bit, and with a strong decay it can pay to erase the
 current bit in order to know it (`tests/test_r43_plan.py` keeps the example). (4) The parameters are taken as known.
 
-Mutants M106–M111 (`hybrid_plan.py`); 111 in total.
+Mutants M106–M111 (`hybrid_plan.py`).
 
 Not checked in R43: horizons beyond three on the grid; other objectives and catalogues; planning with unknown parameters; the
 robustness of the best rule against a wrong model.
 
-## 18. A flag decided by the last bit (2026-12-28, found by the simulated math library)
+## 18. A flag decided by the last bit (2026-12-28, found by the simulated math library, repaired)
 
 | ID | Finding | Verdict | Evidence |
 |---|---|---|---|
-| N-95 | The flag `converged` of `likelihood_profile.py` can depend on the last bit of `exp` and `log`. Far from the truth, with two parameters held on their bounds, the Fisher information is nearly singular; whether it can be solved without damping is decided by rounding, and a damped step never counts as converged. In the registered example (`bias_prior`) the points at 0.875 and 0.9375 are flagged as stuck here, those at 0.0625 and 0.125 with another library; the statistic agrees to 1e-12 in every case. No published figure depends on it: intervals, session counts and plateaus are the same with four libraries. In general a wrong flag can only lower a plateau, that is, ask for more sessions than needed. | open defect, not repaired | `tests/_fuzzy_libm.py`, `tests/test_r32_profile_likelihood.py` |
+| N-95 | The flag `converged` of `likelihood_profile.py` depended on the last bit of `exp` and `log`. Every point of a profile is searched from two starts and the lower value wins (N-44). It also won if it was lower by rounding alone, 1e-12 relative, and then a search that was stuck took the flag from one that had converged. With two simulated math libraries the flags changed at up to 7 points of a profile, in five of the ten profiles of the published table, and one published figure changed with them: the upper plateau of `error:fast` was 0.804, 0.709 or 0.618. Intervals and session counts were the same everywhere. | defect, repaired | `tests/_fuzzy_libm.py`, `docs/PROFILE_LIKELIHOOD.json`, mutant M112 |
 
-Not repaired on purpose: another convergence test changes the published table (`docs/PROFILE_LIKELIHOOD.json`) and the code that R33 and R34 rest on, and
-needs a check of its own. The test of the table now compares value and statistic of every point, which it did not do before, and no longer the count of flags.
+**Repair.** Two values within the tolerance of a converged search (1e-10 relative) are the same minimum, and the converged run counts. A stuck value that is
+lower by more still wins and is still reported as stuck. The published table was computed again: 3 of 341 points are flagged instead of 18, every other
+figure agrees with the old table to 1e-9. With the two simulated libraries all ten profiles now give the same figures; the only flag that
+still differs is that of `k01` = 2.275. The three are `k01` = 2.275, `error:precise` = 0.147 and `bias_flip` = 0.381, where the minimum is not attained (N-40).
+
+**Self-critique.** The first version of this finding said that no published figure depended on the flag. That had been checked for one of the ten profiles;
+the check of the other nine refuted it. What the last bit still decides: at a point where both searches are stuck the value itself can differ (`k01` = 2.275: 8e-5 relative).
+Such points are flagged and enter no figure.
 
 ## 19. Not checked
 

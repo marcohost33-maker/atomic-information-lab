@@ -229,6 +229,19 @@ def test_unconverged_points_never_bound_an_interval(monkeypatch):
 
 
 # ---------------------------------------------------------------- regressions of the R33 self-review (N-41)
+@pytest.mark.parametrize("stuck_first", [True, False])
+def test_a_stuck_run_lower_by_rounding_does_not_take_the_flag(monkeypatch, stuck_first):
+    """N-95: 9e-13 lower is the same minimum, 1e-9 lower is a lower one."""
+    from atomic_information_lab import likelihood_profile as lp
+
+    for gap, converged in ((9e-13, True), (1e-9, False)):
+        runs = [(0.5 * (1 - gap), {}, False, "iteration limit"), (0.5, {}, True, "converged")]
+        order = iter(runs if stuck_first else runs[::-1])
+        monkeypatch.setattr(lp, "_inner", lambda *a, order=order: next(order))
+        value, _theta, ok, _why = lp._best_of(None, None, "k01", 1.0, (), [{}, {}], {})
+        assert ok is converged and value == (0.5 if converged else 0.5 * (1 - gap))
+
+
 def test_the_lowest_divergence_wins_over_a_converged_higher_one(monkeypatch):
     """Every feasible point bounds the minimum from above: a lower, non-converged value must not be replaced."""
     mod = sys.modules["atomic_information_lab.likelihood_profile"]
@@ -418,18 +431,20 @@ def test_registered_design_table_row_is_reproduced():
         if isinstance(v, float):
             assert stored["bias_prior"][k] == pytest.approx(v, rel=1e-9, abs=1e-15), k
         elif k == "points":
-            # value and statistic of EVERY point, the stuck ones too: they lie on the profile to 1e-9
-            assert len(v) == len(stored["bias_prior"][k])
-            for (value, statistic, _flag), old in zip(v, stored["bias_prior"][k], strict=True):
-                assert old[:2] == [value, pytest.approx(statistic, rel=1e-9, abs=1e-15)]
-        elif k == "not_converged":
-            # which far points are flagged is decided by the last bit of exp and log (finding N-95), so the count is
-            # not a figure to reproduce; what must hold on every platform is that no flagged point is near a threshold
-            stuck = [p for p in want["points"] if not p[2]]
-            assert len(stuck) == v
-            assert all(p[1] > 100 * max(CHI2_1_95 / n for n in PL_SESSIONS) for p in stuck)
+            # value, statistic and flag of every point; the flags are the same with any math library since N-95
+            for (value, statistic, flag), old in zip(v, stored["bias_prior"][k], strict=True):
+                assert old == [value, pytest.approx(statistic, rel=1e-9, abs=1e-15), flag]
         else:
             assert stored["bias_prior"][k] == v, k
+
+
+def test_the_flagged_points_are_those_the_texts_name():
+    rows = _table()["parameters"]
+    stuck = {(row["name"], round(p[0], 3)) for row in rows for p in row["points"] if not p[2]}
+    assert stuck == {("k01", 2.275), ("error:precise", 0.147), ("bias_flip", 0.381)}
+    total = sum(len(row["points"]) for row in rows)
+    assert f"{len(stuck)} of {total} far points" in (ROOT / "README.md").read_text(encoding="utf-8")
+    assert f"{len(stuck)} of {total} points" in (ROOT / "docs" / "FINDINGS.md").read_text(encoding="utf-8")
 
 
 def test_table_is_complete_and_its_figures_rest_on_converged_points():
@@ -446,9 +461,10 @@ def test_table_is_complete_and_its_figures_rest_on_converged_points():
         assert row["low_monotone"] and row["high_monotone"], row["name"]
         assert all(iv["bounded"] for iv in row["intervals"]), row["name"]
         assert row["sessions_scope"] == CRLB_TOKEN and row["pl_scope"] == PL_TOKEN
-    # R33: convergence counts only for full undamped steps, so 18 far points (values equal to R32 within
-    # 1e-9) are now reported as not converged; one of them (bias_flip = 0.381) has no attained minimum (N-40)
-    assert total == 18
+    # R33: convergence counts only for full undamped steps; that flagged 18 far points (values equal to R32 within
+    # 1e-9). For 15 of them the other start had converged to the same value (N-95). Of the three left, bias_flip = 0.381
+    # has no attained minimum (N-40)
+    assert total == 3
 
 
 def test_post_hoc_the_two_most_non_quadratic_parameters_are_the_two_biased_ones():

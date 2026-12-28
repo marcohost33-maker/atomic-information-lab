@@ -410,8 +410,8 @@ parameter point and design; "bounded" means within the scan grid, and counts
 read off the grid are conservative; the inner optimisation is local
 (continuation in both directions plus a start at the truth; checked against a
 global search of the oracle for one nuisance parameter and by a multi-start
-benchmark, N-45). 18 of 341 far points are reported as not converged and enter
-no figure.
+benchmark, N-45). 3 of 341 far points are reported as not converged and enter
+no figure (18 before N-95: the flag of a converged run was lost to rounding).
 
 ### Intervals from observed data, and why not Wald (R33, pre-registered)
 
@@ -1080,7 +1080,7 @@ prediction was registered; these are figures, not tests of a hypothesis. Default
   the only check that sees a consistent transcription error such as swapped
   rates.
 * **Reproducible mutation probe** (`scripts/mutation_probe.py`, four sharded CI jobs balanced by measured suite cost, `--shard K/N`):
-  111 mutants (model, planner, retention, identifiability, estimator, profile likelihood, the
+  112 mutants (model, planner, retention, identifiability, estimator, profile likelihood, the
   Gaussian line, the hybrid line with its merged filter and its planner, the session-paired statistics and the cluster-level tests; the
   count is pinned by a test) are applied to a copy of `src/`; each
   suite's verdict (`relation`, `guard`, `survives`, `hang`) is compared with the

@@ -16,6 +16,9 @@ Changelog; versioning: SemVer.
   with zizmor; Dependabot for the SHA-pinned actions (at most two pull requests, a week after a release at the earliest).
 
 ### Fixed
+- `likelihood_profile.py`: of two searches the lower value won even if it was lower by rounding alone and stuck, so the last bit of `exp` and `log` decided which
+  points are flagged as not converged (N-95). `docs/PROFILE_LIKELIHOOD.json` computed again: 3 of 341 points flagged instead of 18, no other figure changed.
+  Mutant M112 (112 in total).
 - `HybridPlanner` accepted any positive `step`: `hybrid-plan --step 1e-9` ran into a `MemoryError`, and so could an action whose
   noise is tiny. Steps below 1/64 and grids of more than 4096 readings are now refused with a message.
 - Command-line tests, `verify_preregistration.py` and `mutation_probe.py` no longer hand their standard input to child
