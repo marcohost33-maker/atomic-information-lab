@@ -31,8 +31,8 @@ import pytest
 ROOT = Path(__file__).resolve().parents[1]
 PROTOCOL = "docs/HYBRID_MERGE_PROTOCOL.md"
 RESULTS = "docs/HYBRID_MERGE_RESULTS.json"
-REGISTRATION = "0" * 40
-RESULTS_COMMIT = "0" * 40
+REGISTRATION = "9106a62c377ab87ca35dce5581fb2b98e2ca4650"
+RESULTS_COMMIT = "1dade6bdb4d36a0756fc35f29a3a4d0ebfa7b484"
 FILES = {
     "protocol": PROTOCOL,
     "runner": "scripts/hybrid_merge_campaign.py",
@@ -50,11 +50,6 @@ FILES = {
 }
 LEVELS = (0.35, 0.7, 1.4, 2.8, 5.6, 11.2)
 SEED = 4220261228
-
-
-# this file is older than the results; without them there is nothing to check (the line goes with the outcome commit)
-if not (ROOT / RESULTS).exists():
-    pytest.skip("the registered run has not produced its results yet", allow_module_level=True)
 
 
 def _stored() -> dict:
@@ -474,3 +469,208 @@ def test_a_changed_rule_or_results_in_the_registration_fail(tmp_path):
         failed = {k[:2] for k, c in report["checks"].items() if not c["pass"]}
         assert failed == {"clean": set(), "rule": {"C3"}, "early": {"C1", "C2"}}[case] | (failed & {"C4", "C5"})
         assert (failed == set()) is (case == "clean")
+
+
+# --------------------------------------------------------------------- the figures quoted in the texts
+def _flat(path: str, start: str, end: str | None = None) -> str:
+    """The section from ``start`` to ``end`` with every run of white space as one blank."""
+    text = (ROOT / path).read_text(encoding="utf-8")
+    begin = text.index(start)
+    return " ".join(text[begin : text.index(end, begin + 1) if end else len(text)].split())
+
+
+def _texts() -> tuple[str, str, str]:
+    return (
+        _flat(PROTOCOL, "\n## Outcome"),
+        _flat("docs/FINDINGS.md", "\n## 16. R42", "\n## 17. R43"),
+        _flat("README.md", "\n### Merging instead of sampling", "\n### "),
+    )
+
+
+def _short(x: float) -> str:
+    """Two significant digits as the texts write them."""
+    if abs(x) >= 0.001:
+        return f"{x:.2f}" if abs(x) >= 0.1 else f"{x:.2g}"
+    mantissa, exponent = f"{x:.1e}".split("e")
+    return f"{mantissa}e{int(exponent)}"
+
+
+def _interval(x: dict) -> str:
+    return f"{x['median']:.2f} ({x['low']:.2f} to {x['high']:.2f})"
+
+
+def _verdict_rows(r: dict) -> list[str]:
+    rows = []
+    for hid, p in r["predictions"].items():
+        head = f"| {hid} | {p['stated_probability']:.2f} | {p['verdict']} |"
+        if hid == "H53":
+            rows.append(f"{head} order {_interval(p['order'])} | | |")
+        for name, t in p.get("tests", {}).items():
+            rows.append(f"{head} `{name}` | {t['positive']} / {t['negative']} | {_short(t['p_value'])} |")
+    return rows
+
+
+def _error_rows(r: dict) -> list[str]:
+    rows = []
+    for name, e in r["reported"]["errors"].items():
+        spread = " / ".join(_short(e["current"][k]) for k in ("mean", "median", "largest"))
+        others = " | ".join(_short(e[column]["mean"]) for column in ("initial", "log_likelihood"))
+        rows.append(f"| `{name}` | {spread} | {others} | {1000 * e['seconds']['mean']:.1f} |")
+    return rows
+
+
+def _slice_rows(r: dict) -> list[str]:
+    s, rows = r["reported"]["slices"], []
+    for name in [k.split("/", 1)[1] for k in s if k.startswith("32/")]:
+        a, b = s[f"32/{name}"], s[f"128/{name}"]
+        rows.append(f"| {name} | {a['discrete_closer']} of {a['cells']} | {b['discrete_closer']} of {b['cells']} |")
+    return rows
+
+
+def _dominated(r: dict, winner: str, loser: str) -> int:
+    """Base settings in which ``winner`` has both the smaller mean error and the smaller mean run time."""
+    error, seconds = ({n: _error(r, n, c) for n in (winner, loser)} for c in ("current", "seconds"))
+    return sum(error[winner][b] < error[loser][b] and seconds[winner][b] < seconds[loser][b] for b in error[winner])
+
+
+def test_the_tables_of_the_outcome_are_those_of_the_results():
+    r = _stored()
+    protocol, _findings, _readme = _texts()
+    rows = _verdict_rows(r) + _error_rows(r) + _slice_rows(r)
+    assert len(rows) == 14 + 8 + 12
+    for row in rows:
+        assert row in protocol, row
+
+
+def test_control_and_forecast_in_the_texts():
+    r = _stored()
+    protocol, findings, _readme = _texts()
+    c, f = r["control"], r["forecast"]
+    largest = max(abs(t["z"]) for t in c["tests"].values())
+    said = (
+        f"to the point-mass filter {_short(c['largest_difference_to_grid'])}, "
+        f"to the exact filter {_short(c['largest_difference_to_exact'])}, "
+        f"largest `|z|` of 18 tests {largest:.2f}"
+    )
+    assert said in protocol and said in findings
+    assert f"expected {f['expected']:.2f} confirmations of seven; there are {f['confirmed']}" in protocol
+    assert (
+        f"Brier score is {f['brier']:.3f} ({f['brier_if_exactly_right']:.3f} would be expected "
+        "if they were exactly right)" in protocol
+    )
+
+
+def test_gains_order_and_run_time_in_the_texts():
+    r = _stored()
+    protocol, findings, readme = _texts()
+    gain = r["predictions"]["H52"]["log10_gain"]
+    a, b = (_interval(gain[n]) for n in ("discrete-128", "optimal-512"))
+    for text in (protocol, findings, readme):
+        assert f"{a} orders of magnitude against `discrete-128` and {b} against `optimal-512`" in text
+    smallest = min(gain[n]["smallest"] for n in gain)
+    assert f"the smallest of the 128 gains is {smallest:.2f} orders" in protocol
+    order = r["predictions"]["H53"]["order"]
+    assert f"order {_interval(order)}" in findings and f"{order['median']:.2f}" in readme
+    grid = r["reported"]["mean_square_to_grid"]
+    pooled = 0.5 * log2(grid["merged-w1"] / grid["merged-w0.5"])
+    assert f"order {pooled:.2f} for the pooled distance to the point-mass filter" in protocol
+    assert f"between widths 2 and 1 it is {_interval(r['reported']['order_from_2_to_1'])}" in protocol
+    one = r["reported"]["log10_gain"]["one-gaussian"]
+    said = " and ".join(f"{one[n]['median']:.1f}" for n in ("discrete-128", "optimal-512"))
+    assert f"median gain {said} orders" in findings
+
+
+def test_error_and_run_time_together_in_the_texts():
+    r = _stored()
+    protocol, findings, readme = _texts()
+    counts = {
+        winner: [
+            _dominated(r, winner, loser) for loser in ("discrete-32", "optimal-128", "discrete-128", "optimal-512")
+        ]
+        for winner in ("one-gaussian", "merged-w2", "merged-w1", "merged-w0.5")
+    }
+    for winner, row in counts.items():
+        assert f"| `{winner}` | " + " | ".join(str(x) for x in row) + " |" in protocol
+    assert counts["merged-w1"][2:] == [64, 64]
+    assert "in all 64 base settings both more accurate and faster than `discrete-128` and `optimal-512`" in findings
+    assert "in all 64 base settings both more accurate and faster" in readme
+
+
+def test_the_textbook_filter_by_noise_level_in_the_texts():
+    r = _stored()
+    protocol, findings, readme = _texts()
+    ahead = []
+    for level in range(6):
+        cells = [c["scores"] for c in r["campaigns"]["L"]["cells"] if c["level"] == level]
+        ahead.append(sum(s["one-gaussian"]["current"] < s["discrete-128"]["current"] for s in cells))
+    listed = f"{', '.join(map(str, ahead[:-1]))} and {ahead[-1]} of 64 cells"
+    assert listed in protocol and listed in findings
+    assert f"{min(ahead[:3])} to {max(ahead[:3])} of 64 cells" in readme
+
+
+def test_single_sessions_in_the_texts():
+    r = _stored()
+    protocol, _findings, readme = _texts()
+    share = {
+        (zone, n): 0.5 + _median([float(v) for v in _sessions(r, zone, n).values()])[0]
+        for zone in ("low", "high")
+        for n in (32, 128)
+    }
+    low, high = (
+        (f"{100 * share['low', n]:.0f} %" for n in (32, 128)),
+        (f"{100 * (1 - share['high', n]):.0f} %" for n in (32, 128)),
+    )
+    said = f"{' and '.join(low)} of the sessions in the low zone and {' and '.join(high)} in the high zone"
+    assert said in protocol and said in readme
+
+
+def test_single_verdicts_and_counts_in_the_texts():
+    r = _stored()
+    protocol, findings, readme = _texts()
+    one = r["predictions"]["H54"]["tests"]
+    a, b = one["one/discrete-128"], one["one/optimal-512"]
+    assert (
+        f"{a['positive']} of 64 base settings against `discrete-128` (p = {_short(a['p_value'])}) and "
+        f"{b['positive']} of 64 against `optimal-512` (p = {_short(b['p_value'])})" in findings
+    )
+    assert f"({a['positive']} and {b['positive']} of 64)" in readme
+    band = r["predictions"]["H57"]["tests"]["cells/band/32"]
+    said = f"{band['positive']} of {band['positive'] + band['negative']}"
+    assert f"H57 here ({said}, p = {_short(band['p_value'])})" in findings and f"(H57, {said})" in readme
+    free = r["reported"]["not_tested"]
+    wide, m32, m128 = (free[k] for k in ("cells/band/128", "cells/middle/32", "cells/middle/128"))
+    p = _short(wide["p_value"])
+    assert (
+        f"Band for `N` = 128: {wide['positive']} positive, {wide['negative']} negative, p = {p}. Middle zone: "
+        f"{m32['positive']} to {m32['negative']} and {m128['positive']} to {m128['negative']}." in protocol
+    )
+    assert (
+        f"{wide['positive']} of {wide['positive'] + wide['negative']} base settings of the band (p = {p}," in findings
+    )
+    grid = r["reported"]["mean_square_to_grid"]
+    assert f"the order of the error is {0.5 * log2(grid['merged-w1'] / grid['merged-w0.5']):.2f}." in findings
+    e = r["reported"]["errors"]
+    root = [_short(sqrt(e[n]["current"]["mean"])) for n in ("discrete-128", "merged-w1")]
+    assert f"falls from {root[0]} to {root[1]}," in findings
+
+
+def test_the_table_of_the_readme():
+    r = _stored()
+    readme = _texts()[2]
+    for name in ("discrete-128", "optimal-512", "one-gaussian", "merged-w1", "merged-w0.5"):
+        e = r["reported"]["errors"][name]
+        current, ms = e["current"], 1000 * e["seconds"]["mean"]
+        row = f"| {_short(current['median'])} | {_short(current['largest'])} | {ms:.1f} |"
+        assert row in readme, name
+    assert f"costs {1000 * r['reported']['errors']['merged-w0.5']['seconds']['mean']:.0f} ms for 100 readings" in readme
+
+
+def test_the_zones_in_the_texts():
+    r = _stored()
+    _protocol, findings, readme = _texts()
+    s = r["reported"]["slices"]
+    names = [k.split("/", 1)[1] for k in s if k.startswith("32/")]
+    for text, part in (("below 3/8", names[:3]), ("from 3/8 to 3/4", names[3:9]), ("from 3/4 upwards", names[9:])):
+        counts = [tuple(sum(s[f"{n}/{x}"][k] for x in part) for k in ("discrete_closer", "cells")) for n in (32, 128)]
+        said = " and ".join(f"{a} of {b}" for a, b in counts)
+        assert f"{text} in {said}" in findings and f"{text} in {said}" in readme, (text, said)

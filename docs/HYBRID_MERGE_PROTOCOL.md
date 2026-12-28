@@ -283,4 +283,117 @@ No base setting, session count, filter under test, zone, test, limit or level wa
 
 ## Deviations
 
-None so far.
+No rule, seed, base setting, session count, level or line of the runner was changed.
+
+1. **One test of the registration commit fails on other platforms.** `test_protocol_quotes_the_exploration_as_stored`
+   (`tests/test_r42_runner.py`) compares p-values computed anew with the stored ones bit for bit. They contain
+   `math.erfc` of the C library, whose last digit differs between glibc 2.39 (the machine of the run) and the library of the CI
+   machines, so CI was red at `9106a62` (Linux and Windows, this one test). The defect lies in the test, not in the
+   runner; it was seen while the run was computing and left alone until the results had been committed, because no
+   file of the registration may change before that. The comparison now has a relative tolerance of 1e-12, and
+   `tests/_fuzzy_libm.py` makes defects of this kind visible on every machine.
+2. **The machine was not idle.** During the run short checks of other files ran on the same machine, most of them at the lowest
+   priority. The run times below may be a little too high for that reason; the errors do not depend on it.
+
+## Outcome (appended 2026-12-28, after the run; the rules above are unchanged)
+
+Run at the registration commit `9106a62` in a clean worktree, 2026-12-28T10:36:34Z to 11:24:18Z (48 minutes on four
+cores, 191 CPU-minutes); results committed alone in `1dade6b`. The control passed: largest difference
+to the point-mass filter 6.6e-9, to the exact filter 6.8e-10, largest `|z|` of 18 tests 1.82.
+
+| ID | Stated | Verdict | Test | Base settings positive / negative | p |
+|---|---|---|---|---|---|
+| H52 | 0.72 | CONFIRMED | `merged/discrete-128` | 64 / 0 | 1.1e-19 |
+| H52 | 0.72 | CONFIRMED | `merged/optimal-512` | 64 / 0 | 1.1e-19 |
+| H53 | 0.93 | CONFIRMED | order 3.99 (3.79 to 4.09) | | |
+| H54 | 0.96 | CONFIRMED | `one/discrete-128` | 56 / 8 | 5.6e-10 |
+| H54 | 0.96 | CONFIRMED | `one/optimal-512` | 61 / 3 | 4.7e-15 |
+| H55 | 0.98 | CONFIRMED | `cells/low/32` | 63 / 0 | 2.2e-19 |
+| H55 | 0.98 | CONFIRMED | `cells/low/128` | 64 / 0 | 1.1e-19 |
+| H56 | 0.94 | CONFIRMED | `cells/high/32` | 0 / 19 | 3.8e-6 |
+| H56 | 0.94 | CONFIRMED | `cells/high/128` | 1 / 16 | 2.7e-4 |
+| H57 | 0.50 | REFUTED | `cells/band/32` | 15 / 11 | 0.56 |
+| H58 | 0.96 | CONFIRMED | `sessions/low/32` | 64 / 0 | 1.1e-19 |
+| H58 | 0.96 | CONFIRMED | `sessions/low/128` | 64 / 0 | 1.1e-19 |
+| H58 | 0.96 | CONFIRMED | `sessions/high/32` | 6 / 32 | 2.4e-5 |
+| H58 | 0.96 | CONFIRMED | `sessions/high/128` | 3 / 17 | 0.0026 |
+
+The stated probabilities expected 5.99 confirmations of seven; there are 6. Their Brier score is 0.049 (0.096 would be
+expected if they were exactly right). The refuted one, H57, is *not decided*: Holm does not reject, in either direction.
+
+The gains of H52: 6.06 (5.36 to 6.47) orders of magnitude against `discrete-128` and 6.63 (6.35 to 7.11) against
+`optimal-512`; the smallest of the 128 gains is 4.18 orders. The order of H53 does not lean on the reference: it is
+order 4.02 for the pooled distance to the point-mass filter. In the cells of the coarser grid the law is not reached yet:
+between widths 2 and 1 it is 3.33 (2.79 to 3.61).
+
+Squared error against the reference, current bit (mean / median / largest over base settings), mean for the written bit and for the
+log-likelihood, milliseconds per session of 100 readings:
+
+| Filter | Current bit | Written bit | Log-likelihood | ms |
+|---|---|---|---|---|
+| `discrete-32` | 8.1e-4 / 2.5e-4 / 0.0063 | 0.0026 | 0.13 | 9.4 |
+| `optimal-128` | 6.9e-4 / 5.2e-4 / 0.0027 | 0.003 | 0.17 | 12.1 |
+| `discrete-128` | 1.2e-4 / 2.8e-5 / 0.001 | 5.3e-4 | 0.045 | 32.6 |
+| `optimal-512` | 1.7e-4 / 1.3e-4 / 6.2e-4 | 7.9e-4 | 0.082 | 45.8 |
+| `merged-w2` | 7.6e-8 / 1.6e-9 / 8.7e-7 | 1.1e-7 | 0.0017 | 6.7 |
+| `merged-w1` | 4.2e-10 / 3.8e-11 / 4.2e-9 | 6.1e-10 | 1.5e-4 | 11.0 |
+| `merged-w0.5` | 1.6e-12 / 2.4e-13 / 1.4e-11 | 2.1e-12 | 9.9e-6 | 19.2 |
+| `one-gaussian` | 2.1e-5 / 9.1e-7 / 2.7e-4 | 2.2e-4 | 0.04 | 0.9 |
+
+Share of cells in which the discrete filter is closer than the sampled one with four times the particles, by `E_N / N` of the pilot:
+
+| `E_N / N` | `N` = 32 | `N` = 128 |
+|---|---|---|
+| 0 to 0.125 | 163 of 163 | 270 of 270 |
+| 0.125 to 0.25 | 80 of 81 | 31 of 33 |
+| 0.25 to 0.375 | 41 of 43 | 15 of 18 |
+| 0.375 to 0.4375 | 6 of 10 | 9 of 10 |
+| 0.4375 to 0.5 | 8 of 13 | 3 of 3 |
+| 0.5 to 0.5625 | 2 of 7 | 1 of 2 |
+| 0.5625 to 0.625 | 7 of 10 | 3 of 4 |
+| 0.625 to 0.6875 | 3 of 5 | 1 of 5 |
+| 0.6875 to 0.75 | 2 of 7 | 4 of 9 |
+| 0.75 to 0.875 | 1 of 12 | 3 of 10 |
+| 0.875 to 1 | 2 of 15 | 0 of 10 |
+| 1 to 4 | 0 of 18 | 1 of 10 |
+
+**Single sessions** (H58). In the median base setting the filter named by the session's own `E_N` is the closer one in
+99 % and 99 % of the sessions in the low zone and 83 % and 73 % in the high zone (`N` = 32 and 128).
+
+**Without a prediction.** Band for `N` = 128: 13 positive, 2 negative, p = 0.0074. Middle zone: 12 to 10 and 8 to 8.
+
+**Error and run time together** (not registered; the rule was fixed on the pilot data before the results file existed, which is the
+statement of the one who ran it). Number of the 64 base settings in which the filter on the left has both the smaller mean error for the current
+bit and the smaller mean run time:
+
+| | `discrete-32` | `optimal-128` | `discrete-128` | `optimal-512` |
+|---|---|---|---|---|
+| `one-gaussian` | 62 | 64 | 56 | 61 |
+| `merged-w2` | 52 | 60 | 64 | 64 |
+| `merged-w1` | 35 | 44 | 64 | 64 |
+| `merged-w0.5` | 25 | 31 | 51 | 60 |
+
+**Post hoc: where the textbook filter wins** (looked at after the verdicts were known). H54 is a statement about the mean over six noise
+levels, and the noisy cells carry it. From the lowest to the highest level `one-gaussian` is closer than `discrete-128` in
+11, 14, 28, 43, 59 and 62 of 64 cells. At low noise one Gaussian per pair is therefore *not* better than 128 weighted
+components; `merged-w1` is closer than both in every base setting.
+
+**Supplement, post hoc: larger particle filters** (`scripts/hybrid_merge_supplement.py`, `docs/HYBRID_MERGE_SUPPLEMENT.json`; written after the
+verdicts were known, changes none of them). Under *What the outcomes would mean* this protocol calls the opponents "the two best sampled filters of
+R37 to R41". That is wrong. They are the two largest of R40 and R41; R37 also ran `discrete-256`, R37 to R39 used `discrete-1024` as their
+reference, and R38 and R39 checked it with 4096 particles. The same 64 base settings and six levels, one new session per cell:
+
+| Filter | Against | Base settings closer / not | p | Gain in orders | Times faster | Cells closer per level (of 64) |
+|---|---|---|---|---|---|---|
+| `merged-w1` | `discrete-256` | 64 / 0 | 1.1e-19 | 5.79 (5.24 to 6.28) | 6 | 35, 56, 64, 64, 64, 64 |
+| `merged-w1` | `discrete-1024` | 64 / 0 | 1.1e-19 | 4.95 (4.60 to 5.49) | 25 | 20, 35, 56, 61, 64, 64 |
+| `merged-w1` | `discrete-4096` | 64 / 0 | 1.1e-19 | 3.88 (3.55 to 4.53) | 125 | 6, 20, 39, 57, 64, 64 |
+| `merged-w1` | `optimal-4096` | 64 / 0 | 1.1e-19 | 6.13 (5.79 to 6.63) | 33 | 64, 64, 64, 64, 64, 64 |
+| `one-gaussian` | `discrete-256` | 49 / 15 | 2.4e-5 | 1.18 (0.63 to 1.95) | 69 | 3, 10, 18, 37, 52, 62 |
+| `one-gaussian` | `discrete-1024` | 39 / 25 | 0.10 | 0.36 (-0.24 to 0.78) | 299 | 0, 1, 7, 19, 40, 60 |
+| `one-gaussian` | `discrete-4096` | 22 / 42 | 0.017 | -0.71 (-1.07 to -0.08) | 1525 | 0, 0, 3, 7, 21, 45 |
+| `one-gaussian` | `optimal-4096` | 57 / 7 | 7.6e-11 | 1.41 (0.85 to 2.18) | 404 | 63, 57, 56, 53, 61, 64 |
+
+The confirmation of H52 carries over to every particle filter used so far. That of H54 does not: against `discrete-1024` the textbook filter is
+undecided, against `discrete-4096` it loses. At the lowest noise levels `discrete-4096` is closer than `merged-w1` in most cells
+(both are then far below any use: the median error of `merged-w1` at the lowest level is 9.1e-21).

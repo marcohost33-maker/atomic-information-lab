@@ -2,7 +2,7 @@
 
 Exact value-of-information and optional stopping in a **synthetic, discrete
 two-state measurement model** (plus a linear-Gaussian analogue, `gaussian.py`, and a
-hybrid of both with particle filters for long sequences, `hybrid.py`) — a small,
+hybrid of both with filters for long sequences, `hybrid.py` and `hybrid_merge.py`) — a small,
 dependency-free Python reference with independent test oracles.
 
 > **Claim boundary.** Everything here is mathematics inside an *assumed*
@@ -529,6 +529,10 @@ would admit only readings that carry no information about `x − x0` (N-51). CLI
 
 ### The hybrid line: particle filters for long sequences, session-paired (R14/P1, R37, pre-registered)
 
+> **Read with R42.** The comparisons below are between particle filters only. R42 ran the opponents they had left out: a textbook
+> filter without sampling beats the two largest filters of R40 and R41 in the mean over the noise levels, and the deterministic
+> `merged_filter` beats every particle filter used here. It is the recommended one for this model.
+
 Up to here the repository has two separate lines: a stored bit with binary readings (exact up to
 five readings) and a continuous value with Gaussian readings (exact, open loop). The R1–R12
 report listed "a unified, calibrated hybrid" as missing. `hybrid.py` is that model -- unified,
@@ -650,6 +654,10 @@ smoother for the written bit than the fixed lag.
 
 ### The hybrid line across a parameter region: a blind follow-up (R38, pre-registered)
 
+> **Read with R42.** The comparisons below are between particle filters only. R42 ran the opponents they had left out: a textbook
+> filter without sampling beats the two largest filters of R40 and R41 in the mean over the noise levels, and the deterministic
+> `merged_filter` beats every particle filter used here. It is the recommended one for this model.
+
 R37 confirmed sixteen predictions on one parameter set, and every one of its rules had been seen
 to hold in a dry run. R38 asks what that left open: do the conclusions hold away from that
 parameter set, and do rules hold that could not be tried first? **Nine of thirteen predictions
@@ -740,6 +748,10 @@ New in the package: `ratio_of_means` (factor between two mean squared errors wit
 interval, sessions as units; Oehlert 1992, doi:10.1080/00031305.1992.10475842).
 
 ### The hybrid line on a noise ladder: where the discrete filter's advantage ends (R39, pre-registered)
+
+> **Read with R42.** The comparisons below are between particle filters only. R42 ran the opponents they had left out: a textbook
+> filter without sampling beats the two largest filters of R40 and R41 in the mean over the noise levels, and the deterministic
+> `merged_filter` beats every particle filter used here. It is the recommended one for this model.
 
 R38 found that the advantage of the discrete filter at comparable cost is not uniform and is
 reversed in one of twelve settings, and saw after the run that the ratio followed the noise
@@ -838,6 +850,10 @@ Spearman 1904, doi:10.2307/1412159).
 
 ### The self-diagnosis rule on new ground, scored against the bit (R40, pre-registered)
 
+> **Read with R42.** The comparisons below are between particle filters only. R42 ran the opponents they had left out: a textbook
+> filter without sampling beats the two largest filters of R40 and R41 in the mean over the noise levels, and the deterministic
+> `merged_filter` beats every particle filter used here. It is the recommended one for this model.
+
 R39 confirmed a rule that the discrete filter can apply to itself: `discrete-N` is ahead of the
 sampled filter with four times the particles exactly if its effective number of components `E_N` is
 below 9/16 of `N`. The thresholds had been fitted on the settings of R38, the new settings came from
@@ -911,6 +927,10 @@ Mueller 2010, doi:10.1198/jbes.2009.08046) and `student_t_two_sided`.
 
 ### Rule against noise level, where they disagree (R41, pre-registered)
 
+> **Read with R42.** The comparisons below are between particle filters only. R42 ran the opponents they had left out: a textbook
+> filter without sampling beats the two largest filters of R40 and R41 in the mean over the noise levels, and the deterministic
+> `merged_filter` beats every particle filter used here. It is the recommended one for this model.
+
 In R40 the rule beat the noise level alone only narrowly (H45, p = 0.016), with a test that assumes cluster values
 symmetric about zero. The exact sign test, which does not, gives p = 0.180 on the same fourteen values. R41 asks the
 question again, with that test, on 64 new base settings outside the region of R38, and only in cells where rule and
@@ -949,6 +969,46 @@ alone would speak against it: there it was ahead in 38 of 38 and 36 of 38 base s
 run (post hoc). At equal run time, tested for `N` = 32 only and not registered, the discrete
 filter was ahead in 26 of 30 base settings between 3/8 and 9/16. A predictor built from noise, switching rates and drift
 together was not tried. New in the package: `median_interval` and `share_interval` (Clopper-Pearson).
+
+### Merging instead of sampling: a deterministic filter for long sessions (R42, pre-registered)
+
+R37 to R41 asked which *particle* filter follows the hybrid model best. They never asked whether sampling is needed. It is
+not: given the path of the bit the offset has the same variance on every path, so the posterior is a set of weighted points on
+four lines, and points that lie close together can be merged. `merged_filter` replaces the points within `width` standard deviations of each other
+by at most two that keep mass, mean, variance and third moment. It is deterministic, its cost per reading does not grow with
+the session, and its mean error has a proven bound (`error_bound`). **Six of seven predictions were confirmed, the control passed; the seventh
+ended undecided.**
+
+**Design** (`docs/HYBRID_MERGE_PROTOCOL.md`, committed in `9106a62` before the run; results `docs/HYBRID_MERGE_RESULTS.json`; seed
+4220261228; chain `r42`). 64 new base settings, six noise levels, 100 sessions of 100 readings per cell. The reference is the same filter with
+`width` = 1/16, checked against a point-mass filter that shares no code and no idea with it and, on short plans, against the exact filter.
+
+| Filter | Median squared error, current bit | Largest | ms per session |
+|---|---|---|---|
+| `discrete-128` | 2.8e-5 | 0.001 | 32.6 |
+| `optimal-512` | 1.3e-4 | 6.2e-4 | 45.8 |
+| one Gaussian per pair of bits (textbook, Kim 1994) | 9.1e-7 | 2.7e-4 | 0.9 |
+| `merged_filter`, `width` = 1 | 3.8e-11 | 4.2e-9 | 11.0 |
+| `merged_filter`, `width` = 0.5 (default) | 2.4e-13 | 1.4e-11 | 19.2 |
+
+* **Accuracy** (H52, H53). With `width` = 1 the median gain is 6.06 (5.36 to 6.47) orders of magnitude against `discrete-128` and 6.63 (6.35 to
+  7.11) against `optimal-512`, and the filter is in all 64 base settings both more accurate and faster. Halving the width divides the error by about
+  2 to the power 3.99.
+* **Even a textbook filter is ahead** (H54). One Gaussian per pair of bits beats both sampled filters in most base settings (56 and 61 of 64) at a
+  small fraction of the time. This holds for the mean over the noise levels; at the three lowest levels it is closer than `discrete-128` only in 11 to 28 of 64 cells.
+* **More particles do not help** (post hoc, one session per cell, `docs/HYBRID_MERGE_SUPPLEMENT.json`). Even `discrete-4096` is farther from the reference than `width` = 1 in 64 of 64
+  base settings and takes 125 times as long. The textbook filter does lose to it (22 of 64).
+  At the two lowest noise levels `discrete-4096` is closer than `width` = 1 in 58 and 44 of 64 cells; both errors are negligible there.
+* **The advice of R41 on `E_N` holds on new ground at its ends** (H55, H56), if you must sample: the discrete filter was closer below 3/8 in 284 of 287 and
+  316 of 321 cells, from 3/8 to 3/4 in 28 of 52 and 21 of 33, from 3/4 upwards in 3 of 45 and 4 of 30 (`N` = 32 and 128). Whether 9/16
+  is the right cut is still not decided (H57, 15 of 26).
+* **A single session usually tells the side** (H58): by its own `E_N` the rule names the closer filter in 99 % and 99 % of the sessions in the low zone and
+  83 % and 73 % in the high zone (median base setting).
+
+**What follows for use.** Use `merged_filter`. Its default `width` = 0.5 costs 19 ms for 100 readings here; compare two widths if one session matters.
+The particle filters stay for models this argument does not cover: several continuous quantities, or noise that depends on the bit.
+In practice the gain is speed, determinism and a likelihood without sampling noise; errors of 0.01 in a probability rarely
+change a decision.
 
 ### Planning in the hybrid model: read first, calibrate afterwards (R43)
 
@@ -1030,6 +1090,12 @@ prediction was registered; these are figures, not tests of a hypothesis. Default
   runs into its time limit is a `hang`, never a kill. It records the limits too: M7 (swapped rates) survives the
   metamorphic suite and is killed by the simulation; M8 (decision rule one
   step short, values unchanged) is killed only by the policy cross-evaluation.
+* **Another math library** (`tests/_fuzzy_libm.py`): the results of `exp`, `log`, `erfc` and the other functions
+  taken from the C library move by at most one unit in the last place, and the tests must still pass (a CI
+  job of its own). A figure that is compared bit for bit with a stored one passes on the machine that wrote it
+  and fails on another; this shows it on every machine.
+* **Green means executed** (`tests/conftest.py`): in CI a test that skips itself, for want of the git history say,
+  fails the run, and the tests must leave the working tree as it was.
 * **Separate outputs and Pareto list** (R31): `policy_profile` against the exact
   rational oracle for optimal, forced, greedy and every fixed sequence up to
   length 3, and against explicit hidden-path enumeration; the Pareto list
@@ -1196,8 +1262,8 @@ Run the tests: `python -m pip install pytest && python -m pytest`.
 * Discrete core: binary observations, static model index, one bit, planning over at most five
   readings. The Gaussian line plans open loop. The hybrid line *filters* long sequences (tested up
   to 2000 readings) and *plans* at most four readings ahead (R43; numerical, known parameters, figures for three
-  readings and one objective); it does not estimate parameters. Its particle figures are
-  Monte Carlo estimates with intervals over sessions, not exact values, and its reference on long
+  readings and one objective); it does not estimate parameters. The particle figures of R37 to R39 are
+  Monte Carlo estimates with intervals over sessions, not exact values, and their reference on long
   sequences is itself a particle filter: checked against a second filter family for the current bit
   (R38, twelve settings), not reliable for the written bit. Statements about a parameter region rest
   on twelve drawn settings (R38) and eight more at five noise levels (R39), not on the region; the
@@ -1205,7 +1271,9 @@ Run the tests: `python -m pip install pytest && python -m pytest`.
   outside that region, and to `N` = 32 and 128, scored against the simulated bit: confirmed pooled
   over base settings, with two exceptions among decided cells and differences of at most about 1.4 %
   of the Brier score. R41 adds 64 base settings outside that region: the rule beats every cut-off on the noise level from
-  that of R40 upwards (lower ones were not tested), but between 3/8 and 3/4 of `N` it is not shown to be right slice by slice. Retention limits (`solve_retention`) cover one limit on the stored bit; no
+  that of R40 upwards (lower ones were not tested), but between 3/8 and 3/4 of `N` it is not shown to be right slice by slice, nor in R42. `merged_filter` (R42)
+  replaces the particle filters for this model; its bound holds for the mean over sessions drawn from the assumed model, not for one session,
+  and its argument needs a single continuous quantity whose variance does not depend on the path. Retention limits (`solve_retention`) cover one limit on the stored bit; no
   limits on energy or step counts.
 * Rates and back-action large enough to overflow floating point are rejected
   (`ValueError`), never silently clipped.
@@ -1230,7 +1298,9 @@ From section 13.1 of the R1–R12 report (2026-10-18):
 | R29-03 | Pareto list in `design_search` instead of a single D-optimal winner | **done** (`design_pareto`, Fisher spectrum on every report; findings N-33, N-34; same-family, cross-family review pending) |
 | R29 / P1 | Profile likelihood for practical identifiability (Raue et al. 2009, doi:10.1093/bioinformatics/btp358) | **done** (`likelihood_profile.py`: expected-data profiles, observed-data LR intervals; LR coverage measured pre-registered; findings N-36–N-45; same-family) |
 | R13 / P0 | Gaussian filter + STOP + two-step look-ahead, fixed reference plan as baseline | **done** (`gaussian.py`: exact open-loop optimum with STOP, rational batch oracle; pre-registered grid G1–G6, G4 refuted; findings N-47–N-51 incl. self-review R34b; cross-family review by Codex on PR #8: P2 fixed as N-52/N-53 in R35/R35b, P1 reproduced as a squash artefact, gate kept fail-closed) |
-| R14 / P1 | RBPF/SMC for long sequences; session-paired preregistration | **done, model-internal** (`hybrid.py`: exact mixture filter as short-sequence reference with its own oracle, three Rao-Blackwellised particle filters; `paired.py`: session-paired intervals, Holm, predictive check; campaigns H1–H16 pre-registered, all confirmed, none blind; chain `r37`; findings N-54–N-61; same-family; automated cross-family code review of pull request #11 by Codex at `d38da23`: no findings -- a review of the diff, not of the statistics). **Blind follow-up R38**: twelve settings drawn by rule, H17–H29 pre-registered with stated probabilities, nine confirmed, four refuted (the discrete filter's advantage at comparable cost is not uniform and reverses in one setting); chain `r38`; findings N-62–N-68; same-family. **Noise ladder R39**: eight new settings at five noise levels, H30–H41 pre-registered with stated probabilities and thresholds fitted on the settings of R38, twelve confirmed (noise alone reverses the order at comparable cost in most settings; the filter's own effective number of components tells the side); chain `r39`; findings N-69–N-74; same-family; partial cross-family review of protocol and results (2026-12-09): no verdict changed, one restriction on what the verdicts against the reference may be generalised to (NR-01). **Transfer test R40**: twenty new base settings (ten outside the region of R38) at six noise levels, `N` = 32 and 128, Brier scores against the simulated bit with a positive control, the base setting as the unit (exact sign-flip tests); H42–H47 pre-registered with stated probabilities, six confirmed (the rule of R39 transfers pooled over base settings and beats the noise level alone narrowly; two decided cells contradict it; not shown stratum by stratum outside the region); chain `r40`; findings N-75–N-79; same-family. **Contest R41**: 64 new base settings outside the region of R38, evaluated only where rule and noise level disagree or the rule is suspected to fail, exact sign tests; H48–H51 pre-registered with stated probabilities, three confirmed, one refuted (the rule beats every cut-off on the noise level from that of R40 upwards; close to its threshold it is not shown to be right); chain `r41`; findings N-80–N-84; same-family |
+| R14 / P1 | RBPF/SMC for long sequences; session-paired preregistration | **done, model-internal** (`hybrid.py`: exact mixture filter as short-sequence reference with its own oracle, three Rao-Blackwellised particle filters; `paired.py`: session-paired intervals, Holm, predictive check; campaigns H1–H16 pre-registered, all confirmed, none blind; chain `r37`; findings N-54–N-61; same-family; automated cross-family code review of pull request #11 by Codex at `d38da23`: no findings -- a review of the diff, not of the statistics). **Blind follow-up R38**: twelve settings drawn by rule, H17–H29 pre-registered with stated probabilities, nine confirmed, four refuted (the discrete filter's advantage at comparable cost is not uniform and reverses in one setting); chain `r38`; findings N-62–N-68; same-family. **Noise ladder R39**: eight new settings at five noise levels, H30–H41 pre-registered with stated probabilities and thresholds fitted on the settings of R38, twelve confirmed (noise alone reverses the order at comparable cost in most settings; the filter's own effective number of components tells the side); chain `r39`; findings N-69–N-74; same-family; partial cross-family review of protocol and results (2026-12-09): no verdict changed, one restriction on what the verdicts against the reference may be generalised to (NR-01). **Transfer test R40**: twenty new base settings (ten outside the region of R38) at six noise levels, `N` = 32 and 128, Brier scores against the simulated bit with a positive control, the base setting as the unit (exact sign-flip tests); H42–H47 pre-registered with stated probabilities, six confirmed (the rule of R39 transfers pooled over base settings and beats the noise level alone narrowly; two decided cells contradict it; not shown stratum by stratum outside the region); chain `r40`; findings N-75–N-79; same-family. **Contest R41**: 64 new base settings outside the region of R38, evaluated only where rule and noise level disagree or the rule is suspected to fail, exact sign tests; H48–H51 pre-registered with stated probabilities, three confirmed, one refuted (the rule beats every cut-off on the noise level from that of R40 upwards; close to its threshold it is not shown to be right); chain `r41`; findings N-80–N-84; same-family. **Merging R42**: a deterministic filter with an error bound (`hybrid_merge.py`) against the best sampled filters on 64 new base settings; H52–H58 pre-registered with stated probabilities, six confirmed, one undecided (more accurate by about six orders of magnitude in the squared error, and faster; even a textbook filter beats the sampled ones in the mean); chain `r42`; findings N-85–N-90; same-family |
+| R37 / P2 | Planning with STOP in the hybrid model | **done for at most four readings, model-internal** (`hybrid_plan.py`, R43: numerical dynamic programming, 54 cases on two grids; findings N-91–N-94; same-family) |
+| next | Estimating the parameters of the hybrid model from readings, with the deterministic likelihood of `merged_filter` | open |
 | R15 / P2 | Laboratory integration (STM/AFM raw data); Hexa-NTK / CodeFactory adapters | open, outside this repository |
 
 ## History
@@ -1247,6 +1317,8 @@ R39 varies the measurement noise alone on eight further parameter sets and asks 
 advantage of the discrete filter ends. R40 carries the rule found there, unchanged, to new parameter sets, to
 other numbers of particles and to scoring against the simulated bit instead of a reference.
 R41 evaluates only the cells where that rule and the noise level disagree, or where the rule is suspected to fail.
+R42 asks what the five rounds before it had left out, whether this model needs sampling at all, and finds that it does not.
+R43 plans in the hybrid model instead of only filtering.
 
 ## License and citation
 

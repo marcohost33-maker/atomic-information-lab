@@ -852,7 +852,47 @@ the scoring on plans longer than 12 readings beyond the identity; platforms othe
 
 ## 16. R42 merging against sampling (2026-12-28, same-family)
 
-Not run yet: `docs/HYBRID_MERGE_PROTOCOL.md` is a draft until its registration commit. The findings follow from the results file.
+`src/atomic_information_lab/hybrid_merge.py`; protocol `docs/HYBRID_MERGE_PROTOCOL.md`, runner `scripts/hybrid_merge_campaign.py`, its
+tests and the exploration on 64 pilot base settings were committed together in `9106a62` (drafts `dd8f6bc` and `9b802a2`; the separate
+evaluation of the results in `71a29cf`). The run took place at `9106a62` in a clean worktree (10:36:34Z to 11:24:18Z, 191 CPU-minutes);
+the results file was committed alone in `1dade6b`, the direct child of the registration (chain `r42`: C1–C5 pass).
+
+**Why.** R37 to R41 compared particle filters with each other for five rounds and derived a rule for choosing between two of them. No
+round asked whether sampling is needed at all. For this model it is not: given the bit path the offset has the same variance on
+every path, so the posterior is a set of weighted points on four lines, and close points can be merged.
+
+| ID | Finding | Verdict | Evidence |
+|---|---|---|---|
+| N-85 | Merging points that lie within `width` conditional standard deviations into at most two, which keep mass, mean, variance and third moment, gives a deterministic filter for sessions of any length with a proven bound: one merge costs at most `K width**4 / 3072` in total variation (`K` = 2.8006), the mean error over sessions drawn from the model grows at most linearly in their length, and at most `8 (1 + 1 / (width sqrt(P_t)))` components are left. The bound is loose and says nothing about a single session. | proof in the module; checked numerically against the exact and the point-mass filter | `hybrid_merge.py`, `tests/test_r42_merge.py` |
+| N-86 | It is far more accurate than the largest sampled filters of R40 and R41, and faster. `merged-w1` is closer to the reference in 64 of 64 base settings against each of them; the median gain in squared error is 6.06 (5.36 to 6.47) orders of magnitude against `discrete-128` and 6.63 (6.35 to 7.11) against `optimal-512`. It is in all 64 base settings both more accurate and faster than `discrete-128` and `optimal-512` (time: this pure-Python implementation, not registered). The error falls with the width as the theory says, order 3.99 (3.79 to 4.09). Post hoc the first statement holds against every particle filter used so far, also `discrete-4096`: closer in 64 of 64 base settings and 125 times faster. | H52, H53 CONFIRMED | `docs/HYBRID_MERGE_RESULTS.json`, `tests/test_r42_results.py`, chain `r42` |
+| N-87 | A filter from the textbooks (one Gaussian per pair of bits, Kim 1994) already beats the largest sampled ones of R40 and R41 for the current bit: 56 of 64 base settings against `discrete-128` (p = 5.6e-10) and 61 of 64 against `optimal-512` (p = 4.7e-15), median gain 1.4 and 2.1 orders, at a small fraction of the run time. The mean over the noise levels carries this; from the lowest to the highest level it is closer than `discrete-128` in 11, 14, 28, 43, 59 and 62 of 64 cells (post hoc). At low noise it is no replacement, `merged_filter` is. Nor is it better than any number of particles: against `discrete-1024` it is closer in 39 of 64 base settings (p = 0.10, undecided), against `discrete-4096` in 22 of 64 (post hoc). | H54 CONFIRMED | as above, `docs/HYBRID_MERGE_SUPPLEMENT.json` |
+| N-88 | The two outer zones of the advice of R41, which had been read off its data, hold on 64 new base settings: the discrete filter is closer than the sampled one with four times the particles below 3/8 in 284 of 287 and 316 of 321 cells, from 3/8 to 3/4 in 28 of 52 and 21 of 33, from 3/4 upwards in 3 of 45 and 4 of 30 (`N` = 32 and 128). Whether 9/16 is the right cut stays open: H51 of R41 (18 of 30) and H57 here (15 of 26, p = 0.56) are both undecided for `N` = 32. For `N` = 128 the discrete filter is ahead in 13 of 15 base settings of the band (p = 0.0074, not registered). | H55, H56 CONFIRMED; H57 REFUTED, not decided | as above |
+| N-89 | A single session usually tells the side. By the session's own `E_N` the discrete filter is closer in 99 % of the sessions of the low zone, the sampled one in 83 % (`N` = 32) and 73 % (`N` = 128) of those in the high zone (median base setting). | H58 CONFIRMED | as above |
+| N-90 | The reference is trustworthy at this level. Control: largest difference to the point-mass filter 6.6e-9, to the exact filter 6.8e-10, largest `|z|` of 18 tests 1.82. The point-mass filter knows neither paths nor components, and measured against it alone the order of the error is 4.02. | control passed | as above |
+
+**What changes for R37 to R41.** Their verdicts stand: they compare particle filters with each other, and those comparisons were right. Their
+practical use shrinks. For this model the answer to "which particle filter?" is "none". The rule on `E_N` stays useful where
+sampling cannot be avoided: several continuous quantities, or noise that depends on the bit.
+
+**Self-critique.** (1) Five rounds without an outside opponent are the real defect found here. Comparing only within one family is the known way to
+overstate progress (McGreivy & Hakim 2024, arXiv:2407.07218, on weak baselines); from now on a round on methods names the strongest
+simple competitor first. (2) The reference belongs to the family of the winner. Only the point-mass filter is independent, with one session per cell.
+(3) The predictions were made after an exploration of the same kind; at stated probabilities of 0.93 and more, five of the seven were
+hardly at risk. (4) Six orders of magnitude in the squared error sound larger than they are in use: the root mean squared error falls from 0.011 to
+2.1e-5, and an error of 0.011 in a probability rarely changes a decision. The gain in practice is speed, determinism and a likelihood without sampling noise.
+(5) Everything rests on one continuous quantity with a variance that does not depend on the path. (6) No claim of novelty: every
+ingredient is known (module text).
+
+(7) The protocol called its opponents the best sampled filters of R37 to R41; they were not, larger ones had been
+used as references. The supplement repairs this after the fact, with one session per cell.
+
+**Reproduction.** The test suite derives zones, verdicts, medians, the control and every table row of the protocol again from the stored
+cell figures with separate code, and recomputes one cell from the registered streams (Linux). There is no second full run.
+
+Mutants M100–M105 (`hybrid_merge.py`).
+
+Not checked in R42: other plan lengths than 100 and 12; widths other than 1/16, 1/2, 1 and 2; unknown parameters (the filter is given the true ones);
+models with more than one continuous quantity; `E_N` rules for other `N`; any instrument.
 
 ## 17. R43 planning with STOP in the hybrid model (2026-12-28, same-family)
 
@@ -878,7 +918,16 @@ Mutants M106–M111 (`hybrid_plan.py`); 111 in total.
 Not checked in R43: horizons beyond three on the grid; other objectives and catalogues; planning with unknown parameters; the
 robustness of the best rule against a wrong model.
 
-## 18. Not checked
+## 18. A flag decided by the last bit (2026-12-28, found by the simulated math library)
+
+| ID | Finding | Verdict | Evidence |
+|---|---|---|---|
+| N-95 | The flag `converged` of `likelihood_profile.py` can depend on the last bit of `exp` and `log`. Far from the truth, with two parameters held on their bounds, the Fisher information is nearly singular; whether it can be solved without damping is decided by rounding, and a damped step never counts as converged. In the registered example (`bias_prior`) the points at 0.875 and 0.9375 are flagged as stuck here, those at 0.0625 and 0.125 with another library; the statistic agrees to 1e-12 in every case. No published figure depends on it: intervals, session counts and plateaus are the same with four libraries. In general a wrong flag can only lower a plateau, that is, ask for more sessions than needed. | open defect, not repaired | `tests/_fuzzy_libm.py`, `tests/test_r32_profile_likelihood.py` |
+
+Not repaired on purpose: another convergence test changes the published table (`docs/PROFILE_LIKELIHOOD.json`) and the code that R33 and R34 rest on, and
+needs a check of its own. The test of the table now compares value and statistic of every point, which it did not do before, and no longer the count of flags.
+
+## 19. Not checked
 
 R6 figures, rounds R1–R7, the literature list of the earlier report, any
 statement about other projects, Python < 3.12.

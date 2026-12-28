@@ -10,8 +10,9 @@ registered in ``1097c2d``), ``r33`` (``docs/PL_FALSIFICATION_PROTOCOL.md``, runn
 (``docs/HYBRID_PROTOCOL.md``, registered in ``4d37fd3``), ``r38``
 (``docs/HYBRID_BLIND_PROTOCOL.md``, registered in ``2c4d883``), ``r39``
 (``docs/HYBRID_LADDER_PROTOCOL.md``, registered in ``1a5b211``), ``r40``
-(``docs/HYBRID_TRANSFER_PROTOCOL.md``, registered in ``73b049b``) and ``r41``
-(``docs/HYBRID_CONTEST_PROTOCOL.md``, registered in ``b9b597c``); ``all`` checks every chain. C5 is
+(``docs/HYBRID_TRANSFER_PROTOCOL.md``, registered in ``73b049b``), ``r41``
+(``docs/HYBRID_CONTEST_PROTOCOL.md``, registered in ``b9b597c``) and ``r42``
+(``docs/HYBRID_MERGE_PROTOCOL.md``, registered in ``9106a62``); ``all`` checks every chain. C5 is
 chain-specific; for ``r33`` it is not implemented and listed under ``not_checked`` instead of
 being counted as a pass. Prints a JSON report and exits 0 only if every check passes.
 
@@ -84,7 +85,8 @@ class GitError(RuntimeError):
 
 
 def _git(repo: Path, *args: str, check: bool = True) -> str | None:
-    r = subprocess.run(["git", "-C", str(repo), *args], capture_output=True, timeout=60)
+    # no inherited stdin: its handle can be invalid on Windows (WinError 6)
+    r = subprocess.run(["git", "-C", str(repo), *args], stdin=subprocess.DEVNULL, capture_output=True, timeout=60)
     if r.returncode != 0:
         if check:
             raise GitError(f"git {' '.join(args)}: {r.stderr.decode(errors='replace').strip()}")
@@ -811,6 +813,12 @@ CHAINS = {
         "results": "docs/HYBRID_CONTEST_RESULTS.json",
         "setting": _c5_r41,
     },
+    "r42": {
+        "prereg": "9106a62",
+        "protocol": "docs/HYBRID_MERGE_PROTOCOL.md",
+        "results": "docs/HYBRID_MERGE_RESULTS.json",
+        "setting": _c5_r42,
+    },
 }
 
 
@@ -884,7 +892,10 @@ def verify(
 
     diagnosis = []
     anc = subprocess.run(
-        ["git", "-C", str(repo), "merge-base", "--is-ancestor", pre, head_sha], capture_output=True, timeout=60
+        ["git", "-C", str(repo), "merge-base", "--is-ancestor", pre, head_sha],
+        stdin=subprocess.DEVNULL,
+        capture_output=True,
+        timeout=60,
     )
     if anc.returncode != 0:
         shallow = (_git(repo, "rev-parse", "--is-shallow-repository", check=False) or "").strip() == "true"

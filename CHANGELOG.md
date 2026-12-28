@@ -5,6 +5,22 @@ Changelog; versioning: SemVer.
 
 ## [Unreleased]
 
+### Added -- hardening of tests and CI
+- `tests/_fuzzy_libm.py`: a pytest plugin that moves every inexact result of `math.exp`, `log`, `erfc` and 18 others by at
+  most one unit in the last place, as another C math library may; CI job "tests with another math library". The reason: a
+  test of R42 compared recomputed p-values bit for bit, passed on the machine that had written them and failed on both CI
+  platforms. With the plugin it fails everywhere.
+- `tests/conftest.py`: with `AIL_NO_SKIPS=1` (set in CI) an unexpected skip fails the session, so a shallow checkout can no
+  longer turn the evidence chains into a green run that checked nothing.
+- CI: the tests must leave the working tree unchanged; a newer push to a pull request cancels the older run; workflow audit
+  with zizmor; Dependabot for the SHA-pinned actions (at most two pull requests, a week after a release at the earliest).
+
+### Fixed
+- `HybridPlanner` accepted any positive `step`: `hybrid-plan --step 1e-9` ran into a `MemoryError`, and so could an action whose
+  noise is tiny. Steps below 1/64 and grids of more than 4096 readings are now refused with a message.
+- Command-line tests, `verify_preregistration.py` and `mutation_probe.py` no longer hand their standard input to child
+  processes; an invalid handle there stops them on Windows (WinError 6).
+
 ### Added -- R43: planning with STOP in the hybrid model
 - `hybrid_plan.py`: `HybridPlanner` (best rule, value of every option, look-ahead rules, best fixed plan, evaluation of any
   rule) and `HybridBelief`, for at most four further readings; dynamic programming over merged components with a trapezoidal
@@ -14,6 +30,18 @@ Changelog; versioning: SemVer.
   order is to read first and calibrate afterwards; the two-step rule is no safe replacement for the full depth.
 - Tests: `tests/test_r43_plan.py` against nested Simpson integrals over the path sum (`tests/_hybrid_plan_oracle.py`) and
   against simulated sessions; `tests/test_r43_results.py` ties the figures in the texts to the file. Mutants M106-M111.
+
+### Added -- R42: merging against sampling (64 new base settings), pre-registered
+- `docs/HYBRID_MERGE_PROTOCOL.md`, `scripts/hybrid_merge_campaign.py`, `tests/test_r42_runner.py`, exploration
+  `docs/HYBRID_MERGE_EXPLORATION.json`; registration `9106a62`, results `docs/HYBRID_MERGE_RESULTS.json` alone in `1dade6b`. Control
+  passed; H52 to H56 and H58 confirmed, H57 not decided (stated beforehand at 0.5).
+- `merged_filter` is now the recommended filter for the hybrid model: more accurate than the largest sampled filters of R40 and R41
+  by about six orders of magnitude in the squared error, and faster. Even one Gaussian per pair of bits beats them in the mean over the noise levels.
+  Findings N-85 to N-90 (FINDINGS section 16).
+- `scripts/verify_preregistration.py`: `--chain r42`; `--chain all` and CI include it. Tests: `tests/test_r42_results.py`, written before the run.
+
+- `scripts/hybrid_merge_supplement.py`, `docs/HYBRID_MERGE_SUPPLEMENT.json` (post hoc): the same holds against every particle filter used since R37, up to
+  4096 particles; the textbook filter does not (undecided against 1024, behind 4096). The protocol had called its opponents the best ones; corrected there.
 
 ### Added -- R42: a deterministic filter for long sessions with an error bound
 - `hybrid_merge.py`: `merged_filter`, `merge_error`, `error_bound`, `component_limit`; CLI `hybrid --kind merged [--width W]`.
