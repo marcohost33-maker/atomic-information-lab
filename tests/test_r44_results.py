@@ -514,7 +514,7 @@ def test_every_change_of_the_setting_fails_c5(broken):
 def test_a_changed_rule_or_results_in_the_registration_fail(tmp_path):
     text = (ROOT / RESULTS).read_text(encoding="utf-8")
     protocol = (ROOT / PROTOCOL).read_text(encoding="utf-8")
-    softer = protocol.replace("it loses at most 0.25 nats", "it loses at most 0.5 nats")
+    softer = protocol.replace("its estimate loses at most 0.25 nats", "its estimate loses at most 0.5 nats")
     assert softer != protocol
     v = _load("verify_preregistration")
     for case, first, later in (

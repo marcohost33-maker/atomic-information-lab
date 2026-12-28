@@ -109,16 +109,16 @@ SIGN_TESTS = {  # id: (what is compared, worse arm, better arm); a positive valu
     "H68": ("loss", "three", "guess"),
 }
 FORECAST = {  # stated probabilities, set after the exploration on pilot settings
-    "H59": 0.95,
-    "H60": 0.94,
-    "H61": 0.98,
-    "H62": 0.9,
-    "H63": 0.85,
-    "H64": 0.78,
-    "H65": 0.97,
-    "H66": 0.95,
-    "H67": 0.83,
-    "H68": 0.98,
+    "H59": 0.97,
+    "H60": 0.9,
+    "H61": 0.99,
+    "H62": 0.94,
+    "H63": 0.78,
+    "H64": 0.82,
+    "H65": 0.98,
+    "H66": 0.93,
+    "H67": 0.62,
+    "H68": 0.99,
 }
 
 

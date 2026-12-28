@@ -1,10 +1,13 @@
 # R44 pre-registered campaign: estimating the hybrid model from its readings
 
-**Status:** third draft, not registered. No estimate has been made on the 64 base settings below. The first draft (`faccb1d`) was read by an
-independent reviewer of the same model family; the second one (`dfbf994`) was explored. What followed from both is listed in the two sections on changes. The runner
-`scripts/hybrid_fit_campaign.py` with its tests (`tests/test_r44_runner.py`) and this file are explored at the commit of this draft on pilot
-base settings; the stated probabilities and the section *What was seen before the registration* are completed after that, and only then
-is the run registered. The results file will be `docs/HYBRID_FIT_RESULTS.json`. Changes after the run go under *Deviations* below, never into the rules.
+**Status:** registered before any estimate was made on the 64 base settings below. This file, `scripts/hybrid_fit_campaign.py` with its tests
+(`tests/test_r44_runner.py`) and the output of the exploration on pilot base settings (`docs/HYBRID_FIT_EXPLORATION.json`) are committed
+together. A first draft (`faccb1d`) was read by an independent reviewer of the same model family, a second one (`dfbf994`) was explored, and the third
+(`1033ded`) contains what followed from both (the two sections on changes) and was explored at that commit on a clean tree. Since then only this paragraph, the stated
+probabilities and the section *What was seen before the registration* have changed. The evaluation of the results by separate code
+(`tests/test_r44_results.py`) was committed before the run as well (`1033ded`); it was tried on pilot cells, which showed one outdated wording in a
+test, corrected with the registration. The results file `docs/HYBRID_FIT_RESULTS.json` is produced
+afterwards by the unchanged runner. Changes after the run go under *Deviations* below, never into the rules.
 
 ## Why this run
 
@@ -186,16 +189,16 @@ met, whatever the reason.
 
 | ID | Prediction | Confirmed if | Stated probability |
 |---|---|---|---|
-| H59 | the search finds the top: no other search leads higher | in at least 95 % of the cells the search has converged, neither `from-truth` nor `from-wrong-guess` ends more than 0.1 nats above `one-gaussian`, no likelihood-ratio statistic of `merged` at a true value is below -0.2, and the search of `wrong-guess`, repeated from the truth, gains at most 0.1 nats | 0.95 |
-| H60 | the one-Gaussian likelihood is enough for 24 sessions, and up to 1000 its lasting bias costs no more than the statistical error | in at least 95 % of the cells its estimate loses at most 0.25 nats of the training log-likelihood (a tenth of `d/2`); in at least 95 % `D' I^-1 D` is known and at most 0.005 | 0.94 |
-| H61 | the linear likelihood is not enough: `linear` has the larger loss than `merged` | the sign test counts | 0.98 |
-| H62 | the loss of `merged` is `d / (2N)` | the interval of its mean, divided by `d / (2N)`, lies between 0.8 and 1.4 | 0.9 |
-| H63 | the planned standard errors of `k01`, `k10` and `bias_drift_var` occur, where they are at most 0.3 | the interval of the mean square of (estimate - truth) / planned standard error lies between 0.8 and 1.5 | 0.85 |
-| H64 | likelihood-ratio intervals at 95 % cover | the interval of the coverage, mean over the five parameters, lies between 0.92 and 0.985 | 0.78 |
-| H65 | a guess used as a prior lowers the loss: `merged` has the larger loss than `guess` | the sign test counts | 0.97 |
-| H66 | and the error of the written bit | the sign test counts | 0.95 |
-| H67 | even a wrong guess does: `merged` has the larger loss than `wrong-guess` | the sign test counts | 0.83 |
-| H68 | keeping the two parameters of the start at the guess is no substitute: `three` has the larger loss than `guess` | the sign test counts | 0.98 |
+| H59 | the search finds the top: no other search leads higher | in at least 95 % of the cells the search has converged, neither `from-truth` nor `from-wrong-guess` ends more than 0.1 nats above `one-gaussian`, no likelihood-ratio statistic of `merged` at a true value is below -0.2, and the search of `wrong-guess`, repeated from the truth, gains at most 0.1 nats | 0.97 |
+| H60 | the one-Gaussian likelihood is enough for 24 sessions, and up to 1000 its lasting bias costs no more than the statistical error | in at least 95 % of the cells its estimate loses at most 0.25 nats of the training log-likelihood (a tenth of `d/2`); in at least 95 % `D' I^-1 D` is known and at most 0.005 | 0.9 |
+| H61 | the linear likelihood is not enough: `linear` has the larger loss than `merged` | the sign test counts | 0.99 |
+| H62 | the loss of `merged` is `d / (2N)` | the interval of its mean, divided by `d / (2N)`, lies between 0.8 and 1.4 | 0.94 |
+| H63 | the planned standard errors of `k01`, `k10` and `bias_drift_var` occur, where they are at most 0.3 | the interval of the mean square of (estimate - truth) / planned standard error lies between 0.8 and 1.5 | 0.78 |
+| H64 | likelihood-ratio intervals at 95 % cover | the interval of the coverage, mean over the five parameters, lies between 0.92 and 0.985 | 0.82 |
+| H65 | a guess used as a prior lowers the loss: `merged` has the larger loss than `guess` | the sign test counts | 0.98 |
+| H66 | and the error of the written bit | the sign test counts | 0.93 |
+| H67 | even a wrong guess does: `merged` has the larger loss than `wrong-guess` | the sign test counts | 0.62 |
+| H68 | keeping the two parameters of the start at the guess is no substitute: `three` has the larger loss than `guess` | the sign test counts | 0.99 |
 
 What the outcomes would mean, written before the run. "Not decided" never counts as evidence for the opposite.
 
@@ -226,6 +229,22 @@ the table.
 Seen: R37 to R42 with all outcomes, and pilot base settings with earlier states of the module and the runner (seeds 900044 to 900046, up to 20
 base settings each at the same three levels). They gave the arms, the rules, the limits and the starting points of the search their shape. The rules
 are therefore not blind to the pilot settings; they are blind to the registered ones.
+
+The runner of the third draft on 20 pilot base settings (seed 900047, 60 cells). The control passed: largest error of the judge 1.1e-04 nats, largest `|z|` of 15 tests 2.08.
+With 20 base settings the verdicts of the intervals are open by rule; the figures count, not the verdicts.
+
+* H59: 60 of 60 cells; the largest find of another search is 5e-4 nats. In the exploration of the second draft one cell was missed, before the starting points were changed.
+* H60: 57 and 58 of 60 cells. The three misses of the first half (0.27 to 0.45 nats) come from two base settings. The two of the second are noise: their standard errors, 0.015 and 0.027, are far above the limit of 0.005.
+* H61: 18 of 20 base settings, mean 0.4085 against 0.1139 nats per session.
+* H62: 1.094 (0.916 to 1.272); 0.94 and 1.06 in the two explorations before.
+* H63: 1.122 (0.828 to 1.416); 1.06 and 1.23 before. The largest value of a base setting is 3.2, and the interval of 64 will still be about 0.35 wide: stated at 0.78.
+* H64: 0.957 (0.931 to 0.982); 0.950 and 0.937 before. The interval of 64 will be about 0.03 wide, and a true coverage of 0.935 fails: stated at 0.82.
+* H65: 16 of 20 base settings, mean 0.1139 against 0.1004 nats per session.
+* H66: 16 of 20 base settings, mean 0.0434 against 0.0192; 15 and 16 of 20 before.
+* H67: 15 of 20 base settings, mean 0.1139 against 0.1056 nats per session; 12 of 20 in the exploration of the second draft. A true share of two thirds is confirmed in about six of ten runs.
+* H68: 18 of 20 base settings, mean 0.6423 against 0.1004 nats per session.
+
+The stated probabilities expect 8.92 confirmed predictions of ten.
 
 ## Changes since the first draft
 

@@ -6,11 +6,14 @@ fabricated cells, the pipeline on pilot settings with shortened plans.
 
 from __future__ import annotations
 
+import ast
 import copy
+import hashlib
 import importlib.util
 import json
 import random
 import re
+import subprocess
 import sys
 from math import exp, fsum, sqrt
 from pathlib import Path
@@ -496,3 +499,97 @@ def test_settings_mode_estimates_nothing(capsys, monkeypatch):
     assert fc.main(["--settings"]) == 0
     out = json.loads(capsys.readouterr().out)
     assert len(out["bases"]) == 64 and out["design_digest"] == hc.design_digest(out["bases"])
+
+
+# ------------------------------------------------------------------- the draft and the exploration
+DRAFT = "1033ded"  # third draft: runner and protocol before the exploration, not a registration
+EXPLORATION = ROOT / "docs" / "HYBRID_FIT_EXPLORATION.json"
+
+
+def _at_draft(path: str) -> str:
+    out = subprocess.run(["git", "-C", str(ROOT), "show", f"{DRAFT}:{path}"], capture_output=True, check=False)
+    if out.returncode != 0:
+        pytest.skip(f"needs git history with {DRAFT}")
+    return out.stdout.decode("utf-8")
+
+
+def _statements(source: str) -> dict[str, str]:
+    """Every top-level statement of a module, keyed by the name it binds (else by its text)."""
+    out = {}
+    for node in ast.parse(source).body:
+        text = ast.dump(node)
+        key = ast.dump(node.targets[0]) if isinstance(node, ast.Assign) else getattr(node, "name", text)
+        out[key] = text
+    return out
+
+
+def test_the_runner_differs_from_its_draft_in_the_stated_probabilities_only():
+    old = _statements(_at_draft("scripts/hybrid_fit_campaign.py"))
+    new = _statements((ROOT / "scripts" / "hybrid_fit_campaign.py").read_text(encoding="utf-8"))
+    assert list(old) == list(new)
+    changed = [k for k in new if new[k] != old[k]]
+    assert len(changed) == 1 and "FORECAST" in changed[0]
+
+
+def test_the_rules_of_the_protocol_are_those_of_the_draft():
+    def rows(text):
+        return dict(re.findall(r"^\| (H\d\d) \| (.*) \| [0-9.]+ \|$", text, re.M))
+
+    draft, now = _at_draft("docs/HYBRID_FIT_PROTOCOL.md"), _frozen()
+    assert rows(draft) == rows(now) and list(rows(now)) == IDS
+    for section in (
+        "## Model, estimates, scoring",
+        "## Design: 64 base settings, three noise levels",
+        "## Setting",
+        "## The control",
+        "## Changes since the first draft",
+        "## Changes since the second draft",
+        "## Limits stated before the run",
+    ):
+        start = draft.index(section)
+        assert draft[start : draft.index("\n## ", start + 3)] in now + "\n## ", section
+    start = draft.index("## Predictions and decision rules")
+    assert draft[start : draft.index("| ID | Prediction")] in now
+    start = draft.index("What the outcomes would mean")
+    assert draft[start : draft.index("\n## ", start)] in now
+
+
+def test_exploration_used_pilot_settings_and_the_draft_runner():
+    doc = json.loads(EXPLORATION.read_text(encoding="utf-8"))
+    assert doc["schema"] == fc.SCHEMA and doc["status"].startswith("exploration")
+    assert doc["setting"]["base_seed"] == fc.PILOT_SEED != fc.BASE_SEED
+    assert doc["setting"]["bases"] == hc.draw_bases(fc.PILOT_SEED)[: fc.EXPLORE_BASES]
+    assert doc["provenance"]["dirty"] is False and doc["provenance"]["git_head"].startswith(DRAFT)
+    for key, path in {
+        "runner": "scripts/hybrid_fit_campaign.py",
+        "hybrid_fit": "src/atomic_information_lab/hybrid_fit.py",
+    }.items():
+        digest = hashlib.sha256(_at_draft(path).encode("utf-8")).hexdigest()
+        assert doc["provenance"]["sha256"][key] == digest, key
+    # what estimates in the registered run is what was explored
+    now = (ROOT / "src" / "atomic_information_lab" / "hybrid_fit.py").read_bytes().replace(b"\r\n", b"\n")
+    assert hashlib.sha256(now).hexdigest() == doc["provenance"]["sha256"]["hybrid_fit"]
+
+
+def test_protocol_quotes_the_exploration_as_stored():
+    doc = json.loads(EXPLORATION.read_text(encoding="utf-8"))
+    flat = " ".join(_frozen().split())
+    d = fc.decide(doc["cells"])  # the registered runner on the stored cells
+    c, p = d["control"], d["predictions"]
+    assert c["pass"] is doc["control"]["pass"] is True
+    largest = max(abs(t["z"]) for t in c["tests"].values())
+    assert (
+        f"error of the judge {c['largest_error_of_the_judge']:.1e} nats, largest `|z|` of 15 tests {largest:.2f}"
+        in flat
+    )
+    assert f"* H59: {p['H59']['search']['hits']} of 60 cells" in flat
+    h60 = p["H60"]
+    assert f"* H60: {h60['lost_little']['hits']} and {h60['bias_small']['hits']} of 60 cells" in flat
+    for hid in fc.SIGN_TESTS:
+        t = p[hid]["test"]
+        means = f"mean {t['mean'][t['worse']]:.4f} against {t['mean'][t['better']]:.4f}"
+        assert f"* {hid}: {t['as_predicted']} of 20 base settings, {means}" in flat, hid
+    for hid, key in (("H62", "loss_over_d_by_2n"), ("H63", "mean_square"), ("H64", "coverage")):
+        i = p[hid][key]
+        assert f"* {hid}: {i['mean']:.3f} ({i['low']:.3f} to {i['high']:.3f})" in flat, hid
+    assert f"expect {fsum(fc.FORECAST.values()):.2f} confirmed predictions of ten" in flat
