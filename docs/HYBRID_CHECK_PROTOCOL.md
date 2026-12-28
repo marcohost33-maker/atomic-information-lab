@@ -286,12 +286,15 @@ variance or a back-action, absolute for `bias_ar`. This was wrong in three ways.
 
 1. *Too small a step.* In 35 of the 640 cells a variance was estimated at the lower end of its range (1.4e-11). Rounding then made up a few per cent of the quotient, and the score tests of
    the same cell differed by some thousandths between machines. The recomputation of one cell in CI on Windows showed it.
-2. *Too large a step.* The likelihood of a session of 100 readings bends within a change of 0.001 in `bias_ar`. The score test of `bias_ar` was off by up to 0.75 (median 0.0003), every other one by at most 0.06.
+2. *Too large a step.* The likelihood of a session of 100 readings bends within a change of 0.001 in `bias_ar`. The score test of `bias_ar` was off by up to 0.75 (median 0.0003), every other one by at most 0.06,
+   except in one cell with a rate of 17 per reading (base setting 19, 0.44), where the quotient of a back-action was exactly zero.
 3. *No step at all would do.* If both rates are estimated at the lower end, what a back-action does to the likelihood is lost in rounding. With one instrument in the plan its back-action
    is a factor on the rates and its score test must be zero; rounding stood in its place. No cell of this run is of that kind. A first repair, a wider step, made a right laboratory with
    480 readings fail with p = 4e-7 in this way.
 
-The module now carries the derivative along in the filter. For all twelve parameters, at zero and at one as well, it agrees with difference quotients in 120 digits to eleven digits. The
+The module now carries the derivative along in the filter. For all twelve parameters, at zero and at one as well, it agrees with difference quotients in 120 digits to eleven digits. A parameter whose
+derivative is less than 1e-8 of the terms it is summed from counts as without effect: what is left there is rounding. On 24 random models from all over the ranges the score tests agree with the same
+tests computed in 120 digits throughout. The
 score tests of all 640 cells were computed again with it: `quick` rejects one cell more, a returning offset (base setting 1, p = 0.032 instead of 0.061), so 271 of 448 wrong laboratories instead
 of 270, and still 4 of 192 right ones. The simulated data sets behind H69, H70 and H73 are being computed again. The results file is unchanged, and the verdicts above are those of the registered module.
 

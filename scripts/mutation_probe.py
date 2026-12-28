@@ -1097,8 +1097,8 @@ MUTANTS = {
     ),
     "M144_other_rate_does_not_move": (
         CHECK_FILE,
-        "bend * moved, d10 * share + k10 * bend * moved",
-        "bend * moved, d10 * share",
+        "a * bend * moved, u10 * share + b * bend * moved",
+        "a * bend * moved, u10 * share",
         "the derivative of a flip probability forgets that both rates share the time, below a rate of 1e-3 only",
         {CHECK: "relation"},
     ),
@@ -1114,6 +1114,20 @@ MUTANTS = {
         "2.0 * drho * p",
         "drho * p",
         "the derivative in bias_ar is wrong, so its score test is too",
+        {CHECK: "relation"},
+    ),
+    "M147_rounding_counts_as_evidence": (
+        CHECK_FILE,
+        "_NOISE = 1e-8",
+        "_NOISE = 0.0",
+        "a parameter without any effect gets a score test made of rounding, or takes a direction from the others",
+        {CHECK: "relation"},
+    ),
+    "M148_staying_as_one_minus_leaving": (
+        CHECK_FILE,
+        "chances = (b + a * kept) / total,",
+        "chances = 1.0 - a * left / total,",
+        "at high rates the chance to stay is lost in rounding, and with it what the rates do to the likelihood",
         {CHECK: "relation"},
     ),
 }

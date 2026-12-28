@@ -98,6 +98,7 @@ Measure = tuple[float, int, str | None]  # value, of how many normal variables i
 _STD = NormalDist()
 _TINY = 1e-300
 _SPECK = 1e-100  # stands for zero where a derivative is taken
+_NOISE = 1e-8  # a derivative smaller than this part of the terms it was summed from is taken for rounding
 _CLOSE = 3.841458820694124  # 95 % quantile of chi-squared with one degree of freedom
 
 
@@ -241,15 +242,23 @@ def _departures(plans: Sequence[Sequence[str]], scores: Sequence[Sequence[float]
     ]
 
 
-def _flip_slopes(k01: float, k10: float, d01: float, d10: float) -> tuple[float, float, float, float]:
-    """``_step_probabilities`` and its derivative when the two rates move by ``d01`` and ``d10``."""
-    p01, p10 = _step_probabilities(k01, k10)
-    total, moved = k01 + k10, d01 + d10
-    if total < 1e-3:  # a series: the closed form would divide a rounding error by the rate
+def _flips(k01: float, k10: float, factor: float, u01: float, u10: float) -> tuple[float, ...]:
+    """Probabilities 0-0, 0-1, 1-0, 1-1 for rates ``factor`` times ``k01`` and ``k10``, and the gain of the middle two.
+
+    ``u01`` and ``u10`` are the derivatives of the two products. Everything is a sum of terms of one sign, or a series
+    where the rates are small, so that nothing is lost in rounding at either end.
+    """
+    a, b, moved = factor * k01, factor * k10, u01 + u10
+    total = a + b
+    if total == 0.0:
+        return 1.0, 0.0, 0.0, 1.0, u01, u10
+    kept, left = exp(-total), -expm1(-total)
+    chances = (b + a * kept) / total, a * left / total, b * left / total, (a + b * kept) / total
+    if total < 1e-3:
         share, bend = 1.0 - total * (0.5 - total * (1.0 / 6.0 - total / 24.0)), -0.5 + total * (1.0 / 3.0 - total / 8.0)
-        return p01, p10, d01 * share + k01 * bend * moved, d10 * share + k10 * bend * moved
-    both, turn = exp(-total) * moved / total, -expm1(-total) * (d01 * k10 - k01 * d10) / (total * total)
-    return p01, p10, k01 * both + turn, k10 * both - turn
+        return *chances, u01 * share + a * bend * moved, u10 * share + b * bend * moved
+    both, turn = kept * moved / total, left * factor * (u01 * k10 - k01 * u10) / (total * total)
+    return *chances, a * both + turn, b * both - turn
 
 
 def _slopes(model: HybridModel, sessions: Sessions, name: str) -> list[float]:
@@ -259,6 +268,8 @@ def _slopes(model: HybridModel, sessions: Sessions, name: str) -> list[float]:
     differentiation; a leading ``d`` marks it). A difference quotient will not do: an estimate at the lower end of its
     range is 1e-11, and what a rate of that size or its back-action does to the likelihood is lost in rounding.
     At a value of zero this is the derivative to the right, taken at ``_SPECK``, where nothing is divided by zero.
+    All zeros if the terms cancel to less than ``_NOISE`` of their size: the start of a session after a flip at every
+    reading, for example. What is left then is rounding, and the parameter does nothing to the likelihood.
     """
     value = hybrid_parameters(model)[name]
     if value == 0.0:
@@ -270,25 +281,27 @@ def _slopes(model: HybridModel, sessions: Sessions, name: str) -> list[float]:
     for a in model.actions:
         b, own = a.backaction, float(kind == "backaction" and a.name == instrument)
         rates = model.k01 * own + b * (name == "k01"), model.k10 * own + b * (name == "k10")
-        flips = _flip_slopes(model.k01 * b, model.k10 * b, *rates)
+        flips = _flips(model.k01, model.k10, b, *rates)
         table[a.name] = (*flips, a.noise_var, float(kind == "noise" and a.name == instrument), a.reads_reference)
     one, done = model.prior_one, float(name == "prior_one")
     zero = max(1.0 - one, _SPECK * done)
     first = (0.0, model.bias_prior_var, 0.0, float(name == "bias_prior_var"))  # mean, variance and their derivatives
     out: list[float] = []
+    terms = 0.0
     for names, ys in sessions:
         state = [(zero, -done, *first), (one, done, *first)]
         for action, y in zip(names, ys, strict=True):
-            p01, p10, d01, d10, noise, dnoise, is_ref = table[action]
+            p00, p01, p10, p11, d01, d10, noise, dnoise, is_ref = table[action]
             parts: tuple[list, list] = ([], [])
             top = -inf
             for x, (w, dw, m, p, dm, dp) in enumerate(state):
                 pred, dpred = rho * rho * p + drift, rho * (rho * dp + 2.0 * drho * p) + ddrift
                 s, ds = pred + noise, dpred + dnoise
-                gain, ahead, root = pred / s, rho * m, sqrt(s)
-                dgain, dahead = (dpred - gain * ds) / s, rho * dm + drho * m
-                stay = ((0, 1.0 - p01, -d01), (1, p01, d01)) if x == 0 else ((0, p10, d10), (1, 1.0 - p10, -d10))
-                for new, chance, dchance in stay:
+                gain, rest, ahead, root = pred / s, noise / s, rho * m, sqrt(s)
+                dgain, dahead = (dpred * rest - gain * dnoise) / s, rho * dm + drho * m
+                for new, chance, dchance in (
+                    ((0, p00, -d01), (1, p01, d01)) if x == 0 else ((0, p10, d10), (1, p11, -d10))
+                ):
                     weight = w * chance / root
                     if weight > 0.0:
                         r = y - ahead - (0.0 if is_ref else new)
@@ -296,14 +309,15 @@ def _slopes(model: HybridModel, sessions: Sessions, name: str) -> list[float]:
                         top = max(top, e)
                         slope = (r * dahead - (e + 0.5) * ds) / s  # of the logarithm of the density
                         dweight = (dw * chance + w * dchance) / root + weight * slope
-                        moments = ahead + gain * r, gain * noise, dahead * (1.0 - gain) + dgain * r
+                        moments = ahead + gain * r, gain * noise, dahead * rest + dgain * r
                         parts[new].append((weight, dweight, e, *moments, dgain * noise + gain * dnoise))
             masses = []
             for part in parts:
-                scaled = [(w * f, dw * f, *rest) for w, dw, e, *rest in part for f in (exp(e - top),)]
+                scaled = [(w * f, dw * f, *more) for w, dw, e, *more in part for f in (exp(e - top),)]
                 masses.append((sum(c[0] for c in scaled), sum(c[1] for c in scaled), scaled))
             total, dtotal = masses[0][0] + masses[1][0], masses[0][1] + masses[1][1]
             out.append(dtotal / total)
+            terms += (sum(abs(c[1]) for part in masses for c in part[2]) / total) ** 2
             state = []
             for mass, dmass, scaled in masses:
                 if mass > 0.0:
@@ -316,7 +330,7 @@ def _slopes(model: HybridModel, sessions: Sessions, name: str) -> list[float]:
                     state.append((mass / total, (dmass - mass / total * dtotal) / total, mean, var, dmean, dvar / mass))
                 else:
                     state.append((0.0, 0.0, 0.0, 0.0, 0.0, 0.0))
-    return out
+    return out if fsum(v * v for v in out) > _NOISE * _NOISE * terms else [0.0] * len(out)
 
 
 def _score_tests(model: HybridModel, sessions: Sessions, free: Sequence[str]) -> list[tuple[str, float]]:

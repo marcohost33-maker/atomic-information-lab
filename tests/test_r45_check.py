@@ -10,7 +10,7 @@ import json
 import random
 from dataclasses import replace
 from decimal import Decimal, localcontext
-from math import fsum, sqrt
+from math import exp, fsum, sqrt
 from statistics import NormalDist
 
 import pytest
@@ -249,7 +249,7 @@ def test_suspects_are_all_parameters_that_explain_the_readings_about_equally_wel
     assert suspects((2.8, 0.0, 0.0)) == () and suspects((2.8, 0.0, 0.0), 0.2) == ("a",)
 
 
-def exact_slopes(model, name, sessions):
+def exact_slopes(model, name, sessions, digits=False):
     """Slopes of ``log p(y_t | past)`` in one parameter: difference quotients of the filter in 120 digits."""
 
     def logs(value):
@@ -289,7 +289,8 @@ def exact_slopes(model, name, sessions):
         value = Decimal(hybrid_parameters(model)[name])
         h = (value or 1) * Decimal("1e-60")
         low, high = (h, 2 * h) if not value else (1 - 2 * h, 1 - h) if value == 1 else (value - h, value + h)
-        return [float((b - a) / (high - low)) for a, b in zip(logs(low), logs(high), strict=True)]
+        slopes = [(b - a) / (high - low) for a, b in zip(logs(low), logs(high), strict=True)]
+        return slopes if digits else list(map(float, slopes))
 
 
 PARAMETERS = tuple(hybrid_parameters(HybridModel()))
@@ -298,19 +299,80 @@ PARAMETERS = tuple(hybrid_parameters(HybridModel()))
 @pytest.mark.parametrize("flips", [True, False])
 @pytest.mark.parametrize("name", PARAMETERS)
 def test_slopes_against_120_digits(name, flips):
-    """Also at zero, at one, and at exp(-25) = 1.4e-11, where a search that runs to the lower end of a range stops.
+    """Also at zero, at one, and at exp(-25) = 1.4e-11 and exp(25), where a search that runs to an end of a range stops.
 
-    There a difference quotient in double precision is off by up to a tenth, whatever the step.
+    At the lower end a difference quotient in double precision is off by up to a tenth, whatever the step.
     """
     fixed = {"k01": 0.0, "k10": 0.0, "prior_one": 0.0}  # the bit is zero and stays it
+    fast = {"k01": 0.8, "k10": 17.0, "backaction:precise": 3.5}  # a new bit at every reading
     data = draw(HybridModel() if flips else HybridModel(**fixed), CYCLE * 4, 3, 24)
     shares, low = name in ("bias_ar", "prior_one"), (1e-12,) if name.startswith("noise") else (0.0, 1.4e-11)
-    for value in (*low, 1e-8, *((0.5, 0.97, 1.0) if shares else (1e-3, 0.3, 30.0))):
-        for others in ({}, {"k01": 1.4e-11, "k10": 1.4e-11}, fixed):
+    for value in (*low, 1e-8, *((0.5, 0.97, 1.0) if shares else (1e-3, 0.3, 30.0, exp(25.0)))):
+        for others in ({}, {"k01": 1.4e-11, "k10": 1.4e-11}, fixed, fast):
+            if others is fast and name == "k01" and not value:
+                continue  # what is left of a one falls by e^-17 per reading: at zero the likelihood bends on any scale
             m = with_parameters(HybridModel(), {**others, name: value})
             got, want = _slopes(m, data, name), exact_slopes(m, name, data)
+            if not any(got):  # taken for rounding: the parameter does next to nothing
+                assert max(map(abs, want)) < 1e-7, (value, others)
+                continue
             miss = sqrt(fsum((a - b) ** 2 for a, b in zip(got, want, strict=True)))
-            assert miss <= 1e-11 * sqrt(fsum(w * w for w in want)), (value, others)
+            rounding = 1e-15 if others is fast else 0.0  # terms of size one that nearly cancel
+            assert miss <= 1e-11 * sqrt(fsum(w * w for w in want)) + rounding, (value, others)
+
+
+def _anywhere(r: random.Random) -> HybridModel:
+    """A model with parameters from all over their ranges, the places included where a search stops."""
+
+    def log10(low: float, high: float) -> float:
+        return 10.0 ** r.uniform(low, high)
+
+    edge = exp(-25.0)
+    values = {n: r.choice((edge, log10(-9, -4), log10(-3, 0), log10(0, 1))) for n in ("k01", "k10")}
+    values["prior_one"] = r.choice((edge, r.random(), r.random(), 1.0 - edge))
+    values["bias_prior_var"] = r.choice((edge, log10(-3, 1)))
+    values["bias_drift_var"] = r.choice((edge, log10(-6, 0)))
+    values["bias_ar"] = r.choice((1.0, 1.0, 0.97, r.random()))
+    for a in ("fast", "precise", "reference"):
+        values[f"backaction:{a}"] = r.choice((1.0, 1.0, 0.0, log10(-1, 0.5)))
+        values[f"noise:{a}"] = log10(-2, 0.5)
+    return with_parameters(HybridModel(), values)
+
+
+@pytest.mark.parametrize("seed", range(24))
+def test_score_tests_against_120_digits_anywhere(seed):
+    """Slopes, projection and sums in 120 digits; which columns count as rounding is taken from the module."""
+    r = random.Random(seed)
+    m = _anywhere(r)
+    instruments = r.sample(("fast", "precise", "reference"), r.choice((1, 2, 3)))
+    source = HybridModel(k01=r.choice((0.0, 0.07, 1.0)), k10=r.choice((0.0, 0.05, 1.0)))
+    data = draw(source, tuple(r.choice(instruments) for _ in range(10)), 6, seed)
+    free = tuple(n for n in FREE if n in r.sample(FREE, r.choice((1, 3, 5, 5))))
+    own = hybrid_parameters(m)
+    with localcontext() as context:
+        context.prec = 120
+        basis: list[list[Decimal]] = []
+
+        def rest(name):
+            column = exact_slopes(m, name, data, digits=True) if any(_slopes(m, data, name)) else [Decimal(0)]
+            size = sum(v * v for v in column)
+            for b in basis if size else ():
+                c = sum(v * w for v, w in zip(column, b, strict=True))
+                column = [v - c * w for v, w in zip(column, b, strict=True)]
+            left = sum(v * v for v in column)
+            return [v / left.sqrt() for v in column] if left > size * Decimal("1e-9") else None
+
+        for name in free:
+            column = rest(name)
+            if column:
+                basis.append(column)
+        want = {n: float(sum(rest(n) or [Decimal(0)])) for n in own if n not in free}
+    for n in want:
+        if own[n] == 0.0:
+            want[n] = max(0.0, want[n])
+        elif own[n] == 1.0 and n in ("bias_ar", "prior_one"):
+            want[n] = min(0.0, want[n])
+    assert dict(_score_tests(m, data, free)) == pytest.approx(want, abs=2e-4)
 
 
 def test_the_level_is_exact_when_nothing_is_estimated():
