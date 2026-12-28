@@ -27,6 +27,18 @@ Changelog; versioning: SemVer.
 - Command-line tests, `verify_preregistration.py` and `mutation_probe.py` no longer hand their standard input to child
   processes; an invalid handle there stops them on Windows (WinError 6).
 
+### Added -- R45: does the estimated hybrid model fit its readings, pre-registered
+- `hybrid_check.py`: `check_hybrid` (six measures of the normal scores and a score test of every parameter not estimated; quick, or with `replicates` a
+  parametric bootstrap that estimates anew every time) and `predictive_scores`. CLI `hybrid-check --sessions FILE`.
+- `scripts/hybrid_check_campaign.py`, `docs/HYBRID_CHECK_PROTOCOL.md`, `docs/HYBRID_CHECK_EXPLORATION.json`, `docs/HYBRID_CHECK_RESULTS.json`, chain `r45`: H69 to H76,
+  all confirmed. Findings N-101 to N-106 (FINDINGS section 20).
+- Added after the registered run: `HybridCheck.suspects`. The largest score test had named the wrong instrument in 20 of 22 cells with a wrong back-action, because with
+  estimated rates only ratios of back-actions can be seen. No p-value changed.
+- Changed after the registered run: a smallest step for the difference quotients of the score tests. At a variance estimated as 1e-11 the step had been lost in rounding,
+  and the score tests differed by some thousandths between machines (35 of 640 cells). CI on Windows found it. No verdict of the quick check changed.
+- Tests: `tests/test_r45_check.py`, `test_r45_runner.py`, `test_r45_results.py`. Mutants M132-M144 (144 in total).
+- CI: the four test jobs run in four processes. In one process the suite had outgrown the 20-minute limit on Windows.
+
 ### Added -- R44: estimating the hybrid model from its readings, pre-registered
 - `hybrid_fit.py`: `fit_hybrid` (maximum likelihood with the deterministic likelihood of `merged_filter`, or with `prior_sd` a posterior mode around
   a guess), `likelihood_interval`, `likelihood_ratio`, `wald_interval`, `session_information` and `start_information` for planning the

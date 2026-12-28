@@ -649,7 +649,7 @@ CLI: `hybrid --plan fast,fast,precise,reference --repeat 50 [--kind discrete|opt
 [--particles N] [--seed S] [--lag L]` simulates one session and filters it. Exact figures carry
 `scope = MODEL_INTERNAL_EXACT_SWITCHING_LINEAR_GAUSSIAN`, particle figures
 `scope = MONTE_CARLO_ESTIMATE_SWITCHING_LINEAR_GAUSSIAN`. Not covered here: planning (which reading
-to take next; added in R43, below), estimating the parameters of the hybrid model (R44, below), and any other
+to take next; added in R43, below), estimating the parameters of the hybrid model (R44, below), checking whether the estimated model fits (R45, below), and any other
 smoother for the written bit than the fixed lag.
 
 ### The hybrid line across a parameter region: a blind follow-up (R38, pre-registered)
@@ -1076,6 +1076,36 @@ refuted (H63).** Loss in nats per fresh session, and mean squared error of the p
 final fit `prior_sd=2.0` if you have a guess worth believing. Look at `at_edge` before you quote a rate or plan with it. (Planning from an estimate
 with a prior was not measured.) All of this assumes that the readings come from the model.
 
+### Does the estimated model fit its readings? (R45, pre-registered)
+
+An estimate always comes out, also from readings the model cannot produce. `check_hybrid(guess, sessions)` estimates the parameters and then asks whether the readings look like
+readings of the estimated model: six measures of the normal scores (mean, spread, neighbours, largest score, one instrument, one session) and a score test of every
+parameter that was *not* estimated (noise and back-action of each instrument, `bias_ar`).
+
+Eight predictions with stated probabilities were registered in `38d665d` before any estimate was made on 64 new base settings (`docs/HYBRID_CHECK_PROTOCOL.md`; seed 4520261228;
+chain `r45`): 24 sessions of 100 readings, five estimated parameters, right laboratories and seven kinds of wrong ones. **All eight are confirmed.** Laboratories rejected at the 5 % level:
+
+| Laboratory | Cells | Quick check | Simulated check | A test that knows the error |
+|---|---|---|---|---|
+| right | 192 | 4 | 8 | |
+| noise variance of the most used instrument 1.25 times the assumed one | 64 | 43 | 42 | 56 |
+| noise variance of the least used instrument 1.5 times | 64 | 45 | 47 | 56 |
+| back-action of the most used instrument 2.5 times | 64 | 22 | 20 | 34 |
+| `bias_ar` 0.97 times: the offset returns to zero faster | 64 | 47 | 50 | 50 |
+| 1 % of the readings off by 4 standard deviations | 64 | 42 | 42 | |
+| the most used instrument shows a one as 0.85 | 64 | 38 | 36 | |
+| one session of 24 with twice the noise variance | 64 | 33 | 31 | |
+
+* **The quick check is enough** (H70, H73). It needs one estimate instead of twenty and finds as much; it rejects 2.85 % of right models at a nominal 5 %.
+* **Both halves are needed** (H71, H72). The usual residual measures find the change of `bias_ar` in 2 of 64 cells, the score tests an odd day in 3 of 64.
+* **It says where to look, not always whom to blame** (H75). `suspects` lists the assumptions that explain the readings about equally well. If the back-action is wrong that is
+  usually more than one instrument: with estimated rates only the ratio of two back-actions can be seen, whatever the plan. The registered module named only the largest and was right in 2 of 22 such
+  cells, which the confirmed pooled figure (136 of 157) hides.
+* **No rejection is no proof.** The check misses 99 of 256 wrong assumptions of this size; they cost 0.21 nats per fresh session, twice what the estimation itself costs.
+
+**What follows for use.** Run `python -m atomic_information_lab hybrid-check --sessions FILE` before you quote an estimate. With fewer than some 200 readings the quick check rejects right models too often (21 of
+200 with 80 readings, exploratory); whether `--replicates 99` is right there has not been measured.
+
 ## How it is verified
 
 * **Independent oracle** (`tests/_oracle.py`, no import of the package):
@@ -1112,7 +1142,7 @@ with a prior was not measured.) All of this assumes that the readings come from 
   the only check that sees a consistent transcription error such as swapped
   rates.
 * **Reproducible mutation probe** (`scripts/mutation_probe.py`, four sharded CI jobs balanced by measured suite cost, `--shard K/N`):
-  141 mutants (model, planner, retention, identifiability, estimator, profile likelihood, the
+  144 mutants (model, planner, retention, identifiability, estimator, profile likelihood, the
   Gaussian line, the hybrid line with its merged filter and its planner, the session-paired statistics and the cluster-level tests; the
   count is pinned by a test) are applied to a copy of `src/`; each
   suite's verdict (`relation`, `guard`, `survives`, `hang`) is compared with the
@@ -1223,6 +1253,9 @@ with a prior was not measured.) All of this assumes that the readings come from 
 * **Estimating the hybrid model** (R44, `tests/test_r44_fit.py`, `tests/test_r44_runner.py`, `tests/test_r44_results.py`): likelihood and scores against sums over
   all paths of the bit and finite differences, the search on data sets with false maxima, the bounds per session in closed form; every verdict of the
   registered run from separate code committed before it, one cell recomputed with the public filter, altered results as negative controls. Mutants M113–M131.
+* **Checking the fit** (R45, `tests/test_r45_check.py`, `tests/test_r45_runner.py`, `tests/test_r45_results.py`): normal scores against the innovations of one
+  multivariate normal density, score tests against likelihood-ratio tests that estimate the parameter in question, the level where it is exact; every verdict of the
+  registered run from separate code committed before it, altered results as negative controls. Mutants M132–M144.
 * **Restartable runs** (`scripts/run_journal.py`, `tests/test_run_journal.py`; for registered runs after
   R41, whose first attempt was lost to a restart of the machine): a run killed between units, inside the
   last line of its journal or after a worker's error ends with the result of the uninterrupted run, bit
@@ -1309,7 +1342,7 @@ Run the tests: `python -m pip install pytest && python -m pytest`.
   readings. The Gaussian line plans open loop. The hybrid line *filters* long sequences (tested up
   to 2000 readings) and *plans* at most four readings ahead (R43; numerical, known parameters, figures for three
   readings and one objective). It *estimates* its parameters from recorded sessions (R44) under the assumption that the readings come from
-  this model; how wrong the estimates are if they do not has not been studied. The particle figures of R37 to R39 are
+  this model; R45 checks that assumption and prices seven kinds of errors of one size each. The particle figures of R37 to R39 are
   Monte Carlo estimates with intervals over sessions, not exact values, and their reference on long
   sequences is itself a particle filter: checked against a second filter family for the current bit
   (R38, twelve settings), not reliable for the written bit. Statements about a parameter region rest
@@ -1348,7 +1381,8 @@ From section 13.1 of the R1–R12 report (2026-10-18):
 | R14 / P1 | RBPF/SMC for long sequences; session-paired preregistration | **done, model-internal** (`hybrid.py`: exact mixture filter as short-sequence reference with its own oracle, three Rao-Blackwellised particle filters; `paired.py`: session-paired intervals, Holm, predictive check; campaigns H1–H16 pre-registered, all confirmed, none blind; chain `r37`; findings N-54–N-61; same-family; automated cross-family code review of pull request #11 by Codex at `d38da23`: no findings -- a review of the diff, not of the statistics). **Blind follow-up R38**: twelve settings drawn by rule, H17–H29 pre-registered with stated probabilities, nine confirmed, four refuted (the discrete filter's advantage at comparable cost is not uniform and reverses in one setting); chain `r38`; findings N-62–N-68; same-family. **Noise ladder R39**: eight new settings at five noise levels, H30–H41 pre-registered with stated probabilities and thresholds fitted on the settings of R38, twelve confirmed (noise alone reverses the order at comparable cost in most settings; the filter's own effective number of components tells the side); chain `r39`; findings N-69–N-74; same-family; partial cross-family review of protocol and results (2026-12-09): no verdict changed, one restriction on what the verdicts against the reference may be generalised to (NR-01). **Transfer test R40**: twenty new base settings (ten outside the region of R38) at six noise levels, `N` = 32 and 128, Brier scores against the simulated bit with a positive control, the base setting as the unit (exact sign-flip tests); H42–H47 pre-registered with stated probabilities, six confirmed (the rule of R39 transfers pooled over base settings and beats the noise level alone narrowly; two decided cells contradict it; not shown stratum by stratum outside the region); chain `r40`; findings N-75–N-79; same-family. **Contest R41**: 64 new base settings outside the region of R38, evaluated only where rule and noise level disagree or the rule is suspected to fail, exact sign tests; H48–H51 pre-registered with stated probabilities, three confirmed, one refuted (the rule beats every cut-off on the noise level from that of R40 upwards; close to its threshold it is not shown to be right); chain `r41`; findings N-80–N-84; same-family. **Merging R42**: a deterministic filter with an error bound (`hybrid_merge.py`) against the best sampled filters on 64 new base settings; H52–H58 pre-registered with stated probabilities, six confirmed, one undecided (more accurate by about six orders of magnitude in the squared error, and faster; even a textbook filter beats the sampled ones in the mean); chain `r42`; findings N-85–N-90; same-family |
 | R37 / P2 | Planning with STOP in the hybrid model | **done for at most four readings, model-internal** (`hybrid_plan.py`, R43: numerical dynamic programming, 54 cases on two grids; findings N-91–N-94; same-family) |
 | R43 / next | Estimating the parameters of the hybrid model from readings, with the deterministic likelihood of `merged_filter` | **done, model-internal** (`hybrid_fit.py`, R44: maximum likelihood or a prior around a guess, intervals, number of sessions; H59–H68 pre-registered with stated probabilities, eight confirmed, one undecided, one refuted; chain `r44`; findings N-96–N-100; same-family) |
-| next | Does the estimated model fit the readings at all? A check that allows for the estimation (parametric bootstrap with a new estimate every time) | open |
+| R44 / next | Does the estimated model fit the readings at all? A check that allows for the estimation | **done, model-internal** (`hybrid_check.py`, R45: seven measures of misfit with score tests of every assumption, quick or simulated; H69–H76 pre-registered with stated probabilities, eight confirmed; chain `r45`; findings N-101–N-106; same-family) |
+| next | Choose the plan for the estimation: which order of instruments settles the parameters, and tests the assumptions, with the fewest sessions? | open |
 | R15 / P2 | Laboratory integration (STM/AFM raw data); Hexa-NTK / CodeFactory adapters | open, outside this repository |
 
 ## History
@@ -1367,6 +1401,7 @@ other numbers of particles and to scoring against the simulated bit instead of a
 R41 evaluates only the cells where that rule and the noise level disagree, or where the rule is suspected to fail.
 R42 asks what the five rounds before it had left out, whether this model needs sampling at all, and finds that it does not.
 R43 plans in the hybrid model instead of only filtering. R44 estimates its parameters, which every round before had taken as known.
+R45 asks whether the estimated model fits the readings at all, which R44 had taken for granted.
 
 ## License and citation
 

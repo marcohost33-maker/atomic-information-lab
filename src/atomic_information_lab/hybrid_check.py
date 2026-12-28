@@ -19,10 +19,10 @@ are measured, each of them larger the worse the fit:
 * ``session``: the same of one session (a day on which something was different);
 * ``assumption``: Rao's score test of the parameters that are *not* estimated (the noise and the back-action of every
   instrument, ``bias_ar``), the largest of them; for switching models see Hamilton 1996, J. Econometrics 70:127, and
-  the comparison of Smith 2008, doi:10.1111/j.1467-9892.2008.00575.x. It names the assumption the readings speak
-  against. The first six measures do not see everything: estimated parameters absorb the greater part of a wrong
-  assumption, and what is left is spread thinly over many readings. The reverse holds as well: the size of the scores
-  is taken from the readings, so a gross error raises it too, and the other measures show it better.
+  the comparison of Smith 2008, doi:10.1111/j.1467-9892.2008.00575.x. The first six measures do not see everything:
+  estimated parameters absorb the greater part of a wrong assumption, and what is left is spread thinly over many
+  readings. The reverse holds as well: the size of the scores is taken from the readings, so a gross error raises it
+  too, and the other measures show it better.
 
 For the right model and many readings every measure is the size of a standard normal variable, or the largest of
 several. That gives it a *nominal* p-value, and the measures are combined by the smallest of these. There are two ways
@@ -46,11 +46,23 @@ the true parameters, the simulated sessions from estimates that carry the small 
 and the readings are searched from several starts, the simulated sessions from one, the parameters they were drawn
 with.
 
+Which assumption is wrong
+-------------------------
+``where`` of the last measure is the parameter with the largest score test, and that can be the wrong one of several
+that explain the readings equally well. The back-action of an instrument multiplies both rates, so a common factor on
+the back-action of all instruments of a plan is the same as a factor on the rates: no reading of any plan can tell the
+two apart. With estimated rates only the *ratio* of two back-actions shows, and with two instruments in the plan both
+score tests have the same size and opposite signs; which one is larger is decided by the error of the difference
+quotients. ``HybridCheck.suspects`` therefore lists all assumptions that explain the readings about equally well (added
+after the registered run of R45, which had shown this).
+
 What it does not say
 --------------------
 A rejection says that model, instruments and session plans together do not explain the readings; the departure that
-stands out is a hint where to look, not a diagnosis. No rejection is no proof: a wrong assumption that the free
-parameters can absorb stays hidden, and so does every departure that leaves the seven measures unchanged.
+stands out is a hint where to look, not a diagnosis. An error that is not a wrong value of a parameter (a glitch, a
+gain, an odd day) can raise a score test as well and make an innocent parameter a suspect. No rejection is no proof: a
+wrong assumption that the free parameters can absorb stays hidden, and so does every departure that leaves the seven
+measures unchanged.
 """
 
 from __future__ import annotations
@@ -86,6 +98,8 @@ MIN_REPLICATES, MAX_REPLICATES = 19, 9999
 Measure = tuple[float, int, str | None]  # value, of how many normal variables it is the largest, which one it is
 _STD = NormalDist()
 _TINY = 1e-300
+_SMALL = 1e-6
+_CLOSE = 3.841458820694124  # 95 % quantile of chi-squared with one degree of freedom
 _STEP = 1e-3  # of the difference quotients: in the logarithm, or in the value itself where that has an end
 
 
@@ -129,6 +143,19 @@ class HybridCheck:
     def largest(self) -> Departure:
         """The departure with the smallest nominal p-value, the one that decides."""
         return min(self.departures, key=lambda d: d.nominal)
+
+    @property
+    def suspects(self) -> tuple[str, ...]:
+        """The parameters not estimated whose assumed value may be the wrong one, in the order of ``score_tests``.
+
+        Estimating such a parameter too would raise the log-likelihood by about ``z ** 2 / 2``. Listed is every one
+        whose gain is less than 1.92 nats below the largest (half the 95 % quantile of chi-squared). Empty unless the
+        score tests reject by themselves, corrected for the number of measures; if they do not, no parameter stands out.
+        """
+        if len(self.departures) * self.departures[-1].nominal > self.level:
+            return ()
+        most = max(z * z for z in self.score_tests.values())
+        return tuple(name for name, z in self.score_tests.items() if most - z * z <= _CLOSE)
 
 
 def _normal_scores(model: HybridModel, names: Sequence[str], ys: Sequence[float]) -> list[float]:
@@ -220,7 +247,11 @@ def _around(name: str, value: float) -> tuple[float, float]:
     """Two values a little below and above ``value``, inside the range of the parameter."""
     if name in ("bias_ar", "prior_one"):
         return max(0.0, value - _STEP), min(1.0, value + _STEP)
-    return (value * (1.0 - _STEP), value * (1.0 + _STEP)) if value > 0.0 else (0.0, _STEP)
+    if value == 0.0:
+        return 0.0, _STEP
+    if value < _SMALL:  # an estimate at its lower end: a step in proportion would be lost in the rounding of the scores
+        return 0.0, value + _STEP * _SMALL
+    return value * (1.0 - _STEP), value * (1.0 + _STEP)
 
 
 def _score_tests(model: HybridModel, sessions: Sessions, free: Sequence[str]) -> list[tuple[str, float]]:

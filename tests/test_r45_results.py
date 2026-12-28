@@ -188,20 +188,167 @@ def test_forecast_and_reported_figures():
         assert got["rejected"] == {k: sum(_says(c)[k] for c in rows) for k in got["rejected"]}
 
 
-def test_one_cell_is_recomputed_from_the_registered_streams():
+@pytest.mark.parametrize(("base", "edge", "z", "p"), [(4, [], 1e-3, 1e-2), (3, ["bias_prior_var"], 1e-2, 5e-2)])
+def test_one_cell_is_recomputed_from_the_registered_streams(base, edge, z, p):
+    """The second cell is one of the 35 for which the registered module had used too small a step."""
     cc = _load("hybrid_check_campaign")
     r = _stored()
-    c = next(x for x in r["cells"] if x["kind"] == "returning" and x["base"] == 3)
-    st = cc.hc.cell_setting(r["setting"]["bases"][3], c["level"])
+    c = next(x for x in r["cells"] if x["kind"] == "returning" and x["base"] == base)
+    assert c["at_edge"] == edge
+    st = cc.hc.cell_setting(r["setting"]["bases"][base], c["level"])
     model, plan = cc.hb.model_of(st), tuple(st["long_cycle"]) * 20
-    ar = next(b["bias_ar"] for b in r["setting"]["bases"] if b["index"] == 3)
+    ar = next(b["bias_ar"] for b in r["setting"]["bases"] if b["index"] == base)
     lab = cc.hf.with_parameters(model, {"bias_ar": 0.97 * ar})
-    where = (3, c["level"], KINDS.index("returning"))
+    where = (base, c["level"], KINDS.index("returning"))
     data = [(plan, cc.simulate_session(lab, plan, cc.stream_seed(SEED, 1, *where, i)).readings) for i in range(24)]
     again = cc.ck.check_hybrid(cc.fc.guess_of(model), data)
-    assert again.p_value == pytest.approx(c["p_quick"], rel=1e-3)
+    assert again.p_value == pytest.approx(c["p_quick"], rel=p)
     assert {d.name: d.where for d in again.departures} == {n: m["where"] for n, m in c["measures"].items()}
-    assert again.score_tests == pytest.approx(c["score_tests"], abs=1e-3)
+    assert again.score_tests == pytest.approx(c["score_tests"], abs=z)
+
+
+# ------------------------------------------------------------- what the texts say about the file
+def _text(path: str) -> str:
+    return " ".join((ROOT / path).read_text(encoding="utf-8").split())
+
+
+def _outcome() -> str:
+    return " ".join((ROOT / PROTOCOL).read_text(encoding="utf-8").split("## Outcome", 1)[1].split())
+
+
+def _suspects(cell: dict) -> list[str]:
+    """The rule of ``HybridCheck.suspects`` written again."""
+    z = cell["score_tests"]
+    if 7 * cell["measures"]["assumption"]["nominal"] > 0.05:
+        return []
+    return [n for n in z if max(v * v for v in z.values()) - z[n] ** 2 <= Z * Z]
+
+
+def _count(cells: list[dict], check: str) -> int:
+    return sum(_says(c)[check] for c in cells)
+
+
+def _of(cells: list[dict], *kinds: str) -> list[dict]:
+    return [c for c in cells if c["kind"] in kinds]
+
+
+def test_the_table_of_the_outcome():
+    r, text = _stored(), _outcome()
+    own = evaluate(r)
+    for h, (verdict, _figures) in own.items():
+        assert f"| {h} | {r['predictions'][h]['stated_probability']:.2f} | {verdict} |" in text
+    assert "| 8 of 192, 4.2 % (1.8 to 8.0) |" in text and own["H69"][1] == (8, 192)
+    assert "| {:.4f} ({:.4f} to {:.4f}) |".format(*own["H70"][1]) in text
+    for h in ("H71", "H72"):
+        assert "{} to {}, p = ".format(*own[h][1]) in text
+    assert "| {:.3f} ({:.3f} to {:.3f}) |".format(*own["H73"][1]) in text
+    assert "| {} against {} of 256, ratio 0.80 |".format(*own["H74"][1]) in text
+    assert "| {} of {}, 86.6 % (80.3 to 91.5) |".format(*own["H75"][1]) in text
+    assert "| {:.3f} ({:.3f} to {:.3f}) over 99 cells |".format(*own["H76"][1]) in text
+
+
+def test_the_table_of_the_kinds_in_protocol_and_readme():
+    cells, protocol, readme = _stored()["cells"], _outcome(), _text("README.md")
+    rows = {"right": "right", "glitch": "1 % of the readings off by 4 standard deviations"}
+    rows |= {"noise_common": "noise variance of the most used instrument 1.25 times the assumed one"}
+    rows |= {"noise_rare": "noise variance of the least used instrument 1.5 times"}
+    rows |= {"backaction": "back-action of the most used instrument 2.5 times"}
+    rows |= {"returning": "`bias_ar` 0.97 times: the offset returns to zero faster"}
+    rows |= {"gain": "the most used instrument shows a one as 0.85"}
+    rows |= {"day": "one session of 24 with twice the noise variance"}
+    for kind in KINDS:
+        group = _of(cells, kind)
+        quick, simulated = _count(group, "quick"), _count(group, "simulated")
+        halves = f"{_count(group, 'without_scores')} | {_count(group, 'scores_only')}"
+        knowing = _count(group, "knowing") if kind in WRONG else ""
+        line = f"| `{kind}` | {len(group)} | {quick} | {simulated} | {halves} | {knowing} |"
+        assert " ".join(line.split()) in protocol
+        line = f"| {rows[kind]} | {len(group)} | {quick} | {simulated} | {knowing} |"
+        assert " ".join(line.split()) in readme
+
+
+def test_figures_quoted_in_the_findings():
+    cells, text = _stored()["cells"], _text("docs/FINDINGS.md")
+    right, inside, outside = _of(cells, "right"), _of(cells, *WRONG), _of(cells, *OUTSIDE)
+    found = [c for c in inside if _says(c)["quick"]]
+    assert (_count(right, "simulated"), _count(right, "quick")) == (8, 4)
+    assert f"Quick rejects {_count(inside + outside, 'quick')} of 448 wrong laboratories" in text
+    assert f"a new estimate every time {_count(inside + outside, 'simulated')}," in text
+    assert f"{_count(inside, 'without_scores')} of 256 wrong assumptions are found instead of {len(found)}" in text
+    back = _of(cells, "returning")
+    assert f"in {_count(back, 'without_scores')} of 64 instead of {_count(back, 'quick')}" in text
+    pair = _count(outside, "scores_only"), _count(outside, "quick")
+    assert "{} of 192 errors outside the parameters instead of {}".format(*pair) in text
+    day = _of(cells, "day")
+    assert f"an odd day in {_count(day, 'scores_only')} of 64 instead of {_count(day, 'quick')}" in text
+    alone = _count(inside, "scores_only"), _count(right, "scores_only")
+    assert "{} of 256, at {} of 192 right laboratories".format(*alone) in text
+    costs = [c["cost"] for c in inside if not _says(c)["quick"]]
+    assert len(costs) == 99 and "0.212 nats per fresh session (0.175 to 0.249), twice the 0.11" in text
+    assert fsum(costs) / 99 == pytest.approx(0.212, abs=5e-4)
+    assert fsum(c["cost"] for c in right) / 192 == pytest.approx(0.11, abs=5e-3)
+
+
+def test_suspects_post_hoc():
+    """Added after the run: the figures of the rule in the texts, and the package against the rule written again."""
+    from atomic_information_lab.hybrid_check import Departure, HybridCheck
+
+    r = _stored()
+    cells, protocol, findings, readme = r["cells"], _outcome(), _text("docs/FINDINGS.md"), _text("README.md")
+    for c in cells:
+        parts = [Departure(n, m["value"], m["nominal"], None, m["where"]) for n, m in c["measures"].items()]
+        said = HybridCheck(tuple(parts), c["score_tests"], 0.0, 0.05, True, 0, 0, (), {}, (), True, 24, 2400).suspects
+        assert list(said) == _suspects(c)
+    top = {}
+    for kind in WRONG:
+        group = [c for c in _of(cells, kind) if _says(c)["quick"]]
+        top[kind] = sum(c["measures"]["assumption"]["where"] == c["knowing"]["parameter"] for c in group), len(group)
+    assert top == {"noise_common": (42, 43), "noise_rare": (45, 45), "backaction": (2, 22), "returning": (47, 47)}
+    assert "By kind it is 42 of 43, 45 of 45 and 47 of 47, and 2 of 22 for the back-action" in protocol
+    assert "in 136 of 157 cells" in findings and "(2 of 22)" in findings and "2 of 22 such cells" in readme
+    named = [c for c in _of(cells, *WRONG) if _says(c)["quick"] and _suspects(c)]
+    hits = sum(c["knowing"]["parameter"] in _suspects(c) for c in named)
+    assert (len(named), hits, sum(len(_suspects(c)) for c in named)) == (153, 151, 174)
+    outside = [c for c in _of(cells, *OUTSIDE) if _says(c)["quick"]]
+    assert (len(outside), sum(bool(_suspects(c)) for c in outside)) == (113, 17)
+    assert "in 153 of the 157" in protocol and "in 151, and it names 174 parameters in these 153 cells" in protocol
+    assert "Of the 113 rejected cells" in protocol and "innocent parameter in 17." in protocol
+    assert "151 of the 153 cells in which it is not empty, with 174 names in all; of 113 errors" in findings
+
+
+def test_no_verdict_hangs_on_the_step_that_was_too_small():
+    """If every decision within 5 % of its limit went against the prediction, the same three would be confirmed."""
+    cells = _stored()["cells"]
+    ends = [c for c in cells if any(v < 1e-6 for n, v in c["values"].items() if n != "prior_one")]
+    right, wrong = _of(cells, "right"), _of(cells, *WRONG, *OUTSIDE)
+
+    def worst(c: dict) -> bool:
+        return not any(q <= 0.95 * min(m["nominal"] for m in c["measures"].values()) for q in c["simulated"])
+
+    def clear(c: dict) -> bool:
+        return 7 * min(m["nominal"] for m in c["measures"].values()) <= 0.95 * 0.05
+
+    level = _mean_interval(_bases(right, lambda c: sum(7 * q <= 1.05 * 0.05 for q in c["simulated"]) / 19))
+    gap = _mean_interval(_bases(wrong, lambda c: float(clear(c) - worst(c))))
+    assert len(ends) == 35 and sum(map(worst, right)) == 8 and level[2] <= 0.05 and gap[1] >= -0.05
+    said = (
+        f"8 of 192 for H69, an interval that ends at {level[2]:.3f} for H70 and one that begins at {gap[1]:.3f} for H73"
+    )
+    assert said in _outcome()
+
+
+def test_two_instruments_leave_one_ratio_of_back_actions():
+    r = _stored()
+    two = {b["index"] for b in r["setting"]["bases"] if set(b["long_cycle"]) == {"fast", "precise"}}
+    pairs = [c for c in _of(r["cells"], "backaction") if c["base"] in two]
+    for c in pairs:
+        z = c["score_tests"]
+        assert z["backaction:fast"] == pytest.approx(-z["backaction:precise"], abs=1e-3)
+    found = [c for c in pairs if _says(c)["quick"]]
+    gaps = [abs(1.0 + c["score_tests"]["backaction:fast"] / c["score_tests"]["backaction:precise"]) for c in found]
+    assert len(found) == 13 and "(13 of the 22 cells)" in _outcome() and max(gaps) < 1.3e-5
+    assert not any(c["measures"]["assumption"]["where"] == c["knowing"]["parameter"] for c in found)
+    assert "in all 13 it was the wrong one" in _outcome()
 
 
 # ------------------------------------------------------------------------- provenance and chain

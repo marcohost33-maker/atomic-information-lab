@@ -1081,6 +1081,27 @@ MUTANTS = {
         "one simulated data set counted 19 times",
         {CHECK: "relation"},
     ),
+    "M142_only_the_largest_score_test_is_a_suspect": (
+        CHECK_FILE,
+        "if most - z * z <= _CLOSE)",
+        "if most - z * z <= 0.0)",
+        "of two assumptions no reading can tell apart one is accused, and a numerical error decides which",
+        {CHECK: "relation"},
+    ),
+    "M143_suspects_without_evidence": (
+        CHECK_FILE,
+        "if len(self.departures) * self.departures[-1].nominal > self.level:",
+        "if self.departures[-1].nominal > 1.0:",
+        "parameters are accused although the score tests do not reject",
+        {CHECK: "relation"},
+    ),
+    "M144_step_lost_in_rounding": (
+        CHECK_FILE,
+        "if value < _SMALL:",
+        "if value < 0.0:",
+        "at the lower end of a range the difference quotient is rounding, and the score tests differ between machines",
+        {CHECK: "relation"},
+    ),
 }
 # Rough wall time of one run of each suite in seconds (Linux, Python 3.13, measured 2026-11-30).
 # Only used to balance shards; a wrong figure costs balance, never coverage. A suite missing here

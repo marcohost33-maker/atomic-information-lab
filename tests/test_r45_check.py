@@ -15,6 +15,7 @@ from statistics import NormalDist
 import pytest
 from _hybrid_oracle import _cholesky
 
+from atomic_information_lab import hybrid_check
 from atomic_information_lab.__main__ import main
 from atomic_information_lab.hybrid import HybridModel, simulate_session
 from atomic_information_lab.hybrid_check import (
@@ -27,7 +28,13 @@ from atomic_information_lab.hybrid_check import (
     check_hybrid,
     predictive_scores,
 )
-from atomic_information_lab.hybrid_fit import FREE, fit_hybrid, hybrid_parameters, with_parameters
+from atomic_information_lab.hybrid_fit import (
+    FREE,
+    fit_hybrid,
+    hybrid_log_likelihood,
+    hybrid_parameters,
+    with_parameters,
+)
 from atomic_information_lab.hybrid_merge import merged_filter
 from atomic_information_lab.paired import stream_seed
 
@@ -188,6 +195,65 @@ def test_a_returning_offset_is_named_although_the_estimates_absorb_most_of_it():
 
 
 # --------------------------------------------------------------------------------------------- the test
+def busier(model, factors):
+    """The model with the back-action of the instruments in ``factors`` multiplied."""
+    changed = tuple(replace(a, backaction=a.backaction * factors.get(a.name, 1.0)) for a in model.actions)
+    return replace(model, actions=changed)
+
+
+def test_a_common_factor_on_all_back_actions_is_a_factor_on_the_rates():
+    """Exact, for every plan: no reading can tell the two apart."""
+    m = HybridModel(k01=0.05, k10=0.08)
+    data = draw(m, CYCLE * 6, 3, 21)
+    all_of_them = busier(m, dict.fromkeys(("fast", "precise", "reference"), 1.7))
+    rates = replace(m, k01=0.05 * 1.7, k10=0.08 * 1.7)
+    want = hybrid_log_likelihood(rates, data)
+    assert hybrid_log_likelihood(all_of_them, data) == pytest.approx(want, abs=1e-9)
+    assert abs(hybrid_log_likelihood(m, data) - want) > 0.01
+
+
+def test_with_two_instruments_nobody_can_say_whose_back_action_is_wrong(monkeypatch):
+    m = HybridModel(k01=0.05, k10=0.08)
+    data = draw(busier(m, {"precise": 6.0}), ("fast", "fast", "precise") * 30, 24, 22)
+    c = check_hybrid(m, data)
+    z = c.score_tests
+    assert c.reject and abs(z["backaction:precise"]) > 4.0
+    assert z["backaction:fast"] == pytest.approx(-z["backaction:precise"], rel=1e-3)
+    assert c.suspects == ("backaction:fast", "backaction:precise")
+    # what is left of a difference is the error of the difference quotients: four times as large at twice the step
+    gaps = []
+    for step in (4e-3, 8e-3):
+        monkeypatch.setattr(hybrid_check, "_STEP", step)
+        z = dict(_score_tests(with_parameters(m, c.values), data, FREE))
+        gaps.append(z["backaction:fast"] + z["backaction:precise"])
+    assert gaps[1] / gaps[0] == pytest.approx(4.0, rel=0.05)
+
+
+def test_suspects_are_all_parameters_that_explain_the_readings_about_equally_well():
+    c = check_hybrid(HybridModel(), draw(HybridModel(), CYCLE * 2, 2, 23), ())
+
+    def suspects(z, level=0.05):
+        tests = dict(zip(("a", "b", "c"), z, strict=True))
+        worst = replace(c.departures[-1], nominal=_nominal(max(map(abs, z)), 3))
+        return replace(c, departures=(*c.departures[:-1], worst), score_tests=tests, level=level).suspects
+
+    # sqrt(25 - 3.8415) = 4.5998: a little more, a little less
+    assert suspects((5.0, -4.6, 4.59)) == ("a", "b")
+    assert suspects((0.1, -4.0, 4.0)) == ("b", "c")
+    assert suspects((9.0, 5.0, -5.0)) == ("a",)
+    # the largest of three at 2.8 has the nominal p-value 0.0153: too large for seven measures at 0.05, not at 0.2
+    assert suspects((2.8, 0.0, 0.0)) == () and suspects((2.8, 0.0, 0.0), 0.2) == ("a",)
+
+
+@pytest.mark.parametrize("name", ["bias_prior_var", "bias_drift_var", "k01"])
+def test_an_estimate_at_its_lower_end_leaves_no_rounding_in_the_score_tests(name):
+    """The search ends at exp(-25). A step in proportion to that moves the likelihood by less than it is rounded."""
+    m = HybridModel()
+    data = draw(m, CYCLE * 6, 6, 24)
+    a, b = (dict(_score_tests(with_parameters(m, {name: v}), data, FREE)) for v in (1.4e-11, 1.7e-11))
+    assert a == pytest.approx(b, abs=1e-5) and max(map(abs, a.values())) > 0.1
+
+
 def test_the_level_is_exact_when_nothing_is_estimated():
     """The observed row is one of 20 exchangeable ones: rejected at 5 % in one of 20 cases."""
     m, plan, hits, ranks = HybridModel(), CYCLE, 0, []
@@ -332,7 +398,7 @@ def test_command_line(capsys, tmp_path):
         HybridModel(k01=0.2), data, ("k01", "bias_drift_var"), prior_sd=1.0, replicates=19, seed=4, level=0.05
     )
     assert out["p_value"] == want.p_value and out["values"] == want.values and out["scope"] == HYBRID_CHECK_SCOPE
-    assert [d["name"] for d in out["departures"]] == list(DEPARTURES)
+    assert [d["name"] for d in out["departures"]] == list(DEPARTURES) and out["suspects"] == list(want.suspects)
     assert main([*argv, "--known"]) == 0
     known = json.loads(capsys.readouterr().out)
     assert known["free"] == [] and known["p_value"] == check_hybrid(m, data, (), replicates=19, seed=4).p_value

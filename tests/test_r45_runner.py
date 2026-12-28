@@ -12,6 +12,7 @@ import importlib.util
 import json
 import random
 import re
+import subprocess
 import sys
 from math import fsum, sqrt
 from pathlib import Path
@@ -320,6 +321,9 @@ def test_the_knowing_test_against_the_public_estimator():
 
 
 # --------------------------------------------------------------------------------------- the exploration
+REGISTRATION = "38d665d34284464af6ec0eded76dacf04ed6bd70"
+
+
 def _explored() -> dict:
     return json.loads((ROOT / "docs" / "HYBRID_CHECK_EXPLORATION.json").read_text(encoding="utf-8"))
 
@@ -328,7 +332,9 @@ def test_no_registered_base_setting_was_explored():
     r = _explored()
     assert r["setting"]["base_seed"] == cc.PILOT_SEED != cc.BASE_SEED and not r["provenance"]["dirty"]
     assert r["setting"]["bases"] == hc.draw_bases(cc.PILOT_SEED)[: cc.EXPLORE_BASES]
-    module = (ROOT / "src" / "atomic_information_lab" / "hybrid_check.py").read_bytes()
+    # the module as it was registered; ``suspects`` was added after the run
+    path = f"{REGISTRATION}:src/atomic_information_lab/hybrid_check.py"
+    module = subprocess.run(["git", "-C", str(ROOT), "show", path], capture_output=True, check=True).stdout
     assert r["provenance"]["sha256"]["hybrid_check"] == hashlib.sha256(module).hexdigest()
 
 

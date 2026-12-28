@@ -521,7 +521,8 @@ def _hybrid_check(args) -> dict:
     if not args.known and not free:
         raise ValueError("--free names no parameter; use --known to test the given values")
     options = {"prior_sd": args.prior_sd, "replicates": args.replicates, "seed": args.seed, "level": args.level}
-    out = dataclasses.asdict(check_hybrid(_hybrid_model(args), sessions, free, **options))
+    check = check_hybrid(_hybrid_model(args), sessions, free, **options)
+    out = {**dataclasses.asdict(check), "suspects": check.suspects}
     del out["simulated"]
     return out
 

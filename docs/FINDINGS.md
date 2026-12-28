@@ -958,7 +958,33 @@ Mutants M113–M131 (`hybrid_fit.py`).
 Not checked in R44: readings from another model than the assumed one (a check for that is the next step); other plans, also those chosen for estimation; more than
 24 sessions; estimating noise and back-action, which the module offers.
 
-## 20. Not checked
+## 20. R45 does the estimated model fit its readings? (2026-12-28, same-family)
+
+`src/atomic_information_lab/hybrid_check.py`, `scripts/hybrid_check_campaign.py`, `docs/HYBRID_CHECK_PROTOCOL.md`, `docs/HYBRID_CHECK_RESULTS.json`. H69 to H76 were
+registered with stated probabilities in `38d665d` (base seed 4520261228); the results file was committed alone in `c210f69`, the direct child of the registration
+(chain `r45`: C1–C5 pass). 64 new base settings, 640 cells, each with 24 sessions of 100 readings and all five parameters estimated: 192 right laboratories (three noise
+levels) and seven kinds of wrong ones, four with a wrong value of a parameter that is not estimated, three with an error outside the model. The control passed: with known parameters 13 of 192
+right laboratories were rejected (at most 21 allowed), and no gross error was missed.
+
+| ID | Finding | Verdict | Evidence |
+|---|---|---|---|
+| N-101 | Both checks hold their level at this size. Simulated: 8 of 192 right laboratories rejected at 0.05 (4.2 %, 1.8 % to 8.0 %). Quick: 4 of 192, and 2.85 % (2.19 % to 3.51 %) of the 3648 data sets simulated from right models. | confirmed as registered (H69, H70) | `docs/HYBRID_CHECK_RESULTS.json`, `tests/test_r45_results.py` |
+| N-102 | The simulation buys no power. Quick rejects 270 of 448 wrong laboratories, the bootstrap with a new estimate every time 268, for twenty estimates instead of one; difference per base setting 0.004 (-0.020 to 0.029). | confirmed as registered (H73) | as above |
+| N-103 | Neither half of the check is enough. Without the score tests 80 of 256 wrong assumptions are found instead of 157 (0 base settings to 53), a returning offset in 2 of 64 instead of 47. With the score tests alone 43 of 192 errors outside the parameters instead of 113 (1 to 46), an odd day in 3 of 64 instead of 33. Who suspects nothing but the assumptions does better with the score tests alone: 181 of 256, at 11 of 192 right laboratories (no prediction). | confirmed as registered (H71, H72) | as above |
+| N-104 | Not knowing what is wrong costs a fifth of the power: 157 against 196 of 256 for a likelihood-ratio test that knows the parameter. What is missed costs 0.212 nats per fresh session (0.175 to 0.249), twice the 0.11 that the estimation costs in a right laboratory. | confirmed as registered (H74, H76) | as above |
+| N-105 | The largest score test names the wrong parameter in 136 of 157 cells, but the pooled figure hides that it fails for the back-action (2 of 22). Only ratios of back-actions can be seen when the rates are estimated, whatever the plan. The list `suspects`, added after the run, holds the wrong parameter in 151 of the 153 cells in which it is not empty, with 174 names in all; of 113 errors outside the parameters 17 make an innocent parameter a suspect. | H75 confirmed as registered; cause and repair post hoc | as above; `tests/test_r45_check.py`, mutants M142, M143 |
+| N-106 | The registered module computed the score tests with a step that was too small where a variance was estimated at the lower end of its range (35 of 640 cells), so that they differed by some thousandths between machines. Computed again with a smallest step, no score test of these cells moves by more than 0.0081 and no verdict of the quick check changes; H69, H70 and H73, which use simulated data sets as well, stay confirmed even if every decision within 5 % of its limit goes against them. | defect found by CI on Windows, repaired; no verdict changed | `docs/HYBRID_CHECK_PROTOCOL.md`; `tests/test_r45_results.py`, mutant M144 |
+
+**Self-critique.** (1) H75 pooled four kinds although the invariance behind the failure can be read off the model in one line; a rule per kind would have found it out as refuted. (2) The size of the errors was
+chosen so that a knowing test finds most of them; the power says nothing about smaller ones. (3) Limits and probabilities were set after an exploration with
+150 cells of the same design, so eight of eight says that the exploration was representative more than that the theory is deep. (4) One size of data. In an exploration the quick check rejected 21 of 200 right
+laboratories with 80 readings and 13 with 160; with 480 and 800 readings it was 6. (5) Protocol, code and evaluation come from the same model family.
+
+Mutants M132–M144 (`hybrid_check.py`).
+
+Not checked in R45: whether the simulated check holds its level on few readings; two errors at once; other plans; plans chosen for the estimation; real laboratories.
+
+## 21. Not checked
 
 R6 figures, rounds R1–R7, the literature list of the earlier report, any
 statement about other projects, Python < 3.12.

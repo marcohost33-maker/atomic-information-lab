@@ -244,4 +244,61 @@ The stated probabilities expect 6.92 confirmed predictions of eight.
 
 ## Deviations
 
-None so far.
+None.
+
+## Outcome (appended 2026-12-28, after the run; the rules above are unchanged)
+
+Run at the registration commit `38d665d` in a clean worktree, 2026-12-28T17:39:37Z to 18:52:51Z (73 minutes on four cores,
+290 CPU-minutes); results committed alone in `c210f69`. The control passed: with known parameters 13 of 192 right
+models rejected, 0 gross errors missed.
+
+| ID | Stated | Verdict | Result |
+|---|---|---|---|
+| H69 | 0.70 | CONFIRMED | 8 of 192, 4.2 % (1.8 to 8.0) |
+| H70 | 0.88 | CONFIRMED | 0.0285 (0.0219 to 0.0351) |
+| H71 | 0.99 | CONFIRMED | 53 to 0, p = 2.2e-16; 157 against 80 of 256 errors found |
+| H72 | 0.97 | CONFIRMED | 46 to 1, p = 6.8e-13; 113 against 43 of 192 errors found |
+| H73 | 0.80 | CONFIRMED | 0.004 (-0.020 to 0.029) |
+| H74 | 0.85 | CONFIRMED | 157 against 196 of 256, ratio 0.80 |
+| H75 | 0.93 | CONFIRMED | 136 of 157, 86.6 % (80.3 to 91.5) |
+| H76 | 0.80 | CONFIRMED | 0.212 (0.175 to 0.249) over 99 cells |
+
+The stated probabilities expected 6.92 confirmations of eight; there are 8. Their Brier score is 0.027 (0.108 would be
+expected if they were exactly right).
+
+All eight predictions are confirmed. Two figures behind them need a word.
+
+* **H75 hides a failure.** Pooled over the four wrong assumptions the largest score test is that of the wrong parameter in 136 of 157 cells. By kind it is 42 of 43, 45 of 45 and 47 of 47,
+  and 2 of 22 for the back-action. The back-action of an instrument multiplies both rates; a common factor on the back-action of all instruments of a plan is therefore the same as a factor
+  on the rates, for every plan. With estimated rates only the ratio of two back-actions shows, and in a plan with two instruments (13 of the 22 cells) their score tests have the
+  same size and opposite signs. Which is larger is then decided by the error of the difference quotients (the gap is at most 1.2e-5 of the size and falls to a quarter when
+  the step is halved), and in all 13 it was the wrong one. The protocol treated only the plan with a single instrument as such a case. A rule per kind would have refuted the prediction for the back-action.
+* **"Cheap" in H76 is relative.** A wrong assumption `quick` does not reject costs 0.21 nats per fresh session in the mean, twice what the estimation costs in a right laboratory (0.11). `quick` misses 99 of 256
+  wrong assumptions.
+
+Added after the run, not registered: `HybridCheck.suspects` lists every parameter whose correction would raise the log-likelihood by less than 1.92 nats less than the best one (half the 95 % quantile of
+chi-squared), and is empty unless the score tests reject by themselves (corrected for seven measures). On the cells of this run that `quick` rejects it names somebody in 153 of the 157
+with a wrong assumption, the wrong parameter is among those named in 151, and it names 174 parameters in these 153 cells. Of the 113 rejected cells with an error outside the parameters it names an
+innocent parameter in 17. The limit of 1.92 was chosen before these figures were computed, the condition for an empty list after the first of them. No p-value and no verdict depends on it.
+
+Corrected after the run: in 35 of the 640 cells a variance was estimated at the lower end of its range (1.4e-11). There the step of the difference quotients, a thousandth of the value, was so small that
+rounding made up a few per cent of the quotient, and the score tests of the same cell differed by some thousandths between machines. The recomputation of one cell in CI on Windows showed it. With a smallest step the 35 cells were
+computed again from their streams: no score test moves by more than 0.0081, no verdict of `quick` changes, and the largest score test is that of the same parameter. The simulated data sets
+were not computed again. If every decision within 5 % of its limit went against the prediction, the figures would be 8 of 192 for H69, an interval that ends at 0.037 for H70 and
+one that begins at -0.030 for H73: all three stay confirmed. The results file is unchanged.
+
+Laboratories rejected at 0.05 by each check; how often the largest score test of a laboratory `quick` rejects is the one of the wrong parameter; mean cost of the
+estimate in nats per fresh session, over all cells and over those `quick` does not reject:
+
+| Laboratory | Cells | `quick` | `simulated` | `without_scores` | `scores_only` | `knowing` | Named | Cost | Cost if not rejected |
+|---|---|---|---|---|---|---|---|---|---|
+| `right` | 192 | 4 | 8 | 4 | 11 |  |  | 0.11 | 0.11 |
+| `noise_common` | 64 | 43 | 42 | 36 | 47 | 56 | 42 | 0.50 | 0.28 |
+| `noise_rare` | 64 | 45 | 47 | 34 | 55 | 56 | 45 | 0.75 | 0.25 |
+| `backaction` | 64 | 22 | 20 | 8 | 30 | 34 | 2 | 0.26 | 0.15 |
+| `returning` | 64 | 47 | 50 | 2 | 49 | 50 | 47 | 1.01 | 0.23 |
+| `glitch` | 64 | 42 | 42 | 42 | 27 |  |  |  |  |
+| `gain` | 64 | 38 | 36 | 39 | 13 |  |  |  |  |
+| `day` | 64 | 33 | 31 | 34 | 3 |  |  |  |  |
+
+Share of the 3648 simulated data sets from right models that `quick` rejects at 0.2, 0.1, 0.05 and 0.01: 0.1124, 0.0567, 0.0285, 0.0060.
