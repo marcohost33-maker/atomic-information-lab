@@ -1097,9 +1097,16 @@ MUTANTS = {
     ),
     "M144_step_lost_in_rounding": (
         CHECK_FILE,
-        "if value < _SMALL:",
-        "if value < 0.0:",
-        "at the lower end of a range the difference quotient is rounding, and the score tests differ between machines",
+        "_SMALL, _WIDE = 1e-6, 0.2",
+        "_SMALL, _WIDE = 0.0, 0.2",
+        "next to zero the difference quotient of a variance is rounding, and the score tests differ between machines",
+        {CHECK: "relation"},
+    ),
+    "M145_error_of_the_wide_step_not_removed": (
+        CHECK_FILE,
+        "(4.0 * h - w) / 3.0",
+        "w",
+        "next to zero the slope in a rate is wrong by more than a hundredth",
         {CHECK: "relation"},
     ),
 }

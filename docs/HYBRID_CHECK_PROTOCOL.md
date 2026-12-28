@@ -282,8 +282,9 @@ with a wrong assumption, the wrong parameter is among those named in 151, and it
 innocent parameter in 17. The limit of 1.92 was chosen before these figures were computed, the condition for an empty list after the first of them. No p-value and no verdict depends on it.
 
 Corrected after the run: in 35 of the 640 cells a variance was estimated at the lower end of its range (1.4e-11). There the step of the difference quotients, a thousandth of the value, was so small that
-rounding made up a few per cent of the quotient, and the score tests of the same cell differed by some thousandths between machines. The recomputation of one cell in CI on Windows showed it. With a smallest step the 35 cells were
-computed again from their streams: no score test moves by more than 0.0081, no verdict of `quick` changes, and the largest score test is that of the same parameter. The simulated data sets
+rounding made up a few per cent of the quotient, and the score tests of the same cell differed by some thousandths between machines. The recomputation of one cell in CI on Windows showed it. With a wider step next to zero (a fifth
+of the value, its error of second order removed) the 35 cells were computed again from their streams: no score test moves by more than 0.0083, no verdict of `quick` changes, and the largest score test is that of
+the same parameter. Slopes computed in 60 digits give the same score tests to 1e-4. The simulated data sets
 were not computed again. If every decision within 5 % of its limit went against the prediction, the figures would be 8 of 192 for H69, an interval that ends at 0.037 for H70 and
 one that begins at -0.030 for H73: all three stay confirmed. The results file is unchanged.
 

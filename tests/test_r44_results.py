@@ -547,7 +547,7 @@ def _texts() -> tuple[str, str, str]:
     return (
         _flat(PROTOCOL, "\n## Outcome"),
         _flat("docs/FINDINGS.md", "\n## 19. R44", "\n## 20. "),
-        _flat("README.md", "\n### Estimating the hybrid model", "\n## "),
+        _flat("README.md", "\n### Estimating the hybrid model", "\n### "),
     )
 
 

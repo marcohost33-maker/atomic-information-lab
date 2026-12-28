@@ -98,7 +98,7 @@ MIN_REPLICATES, MAX_REPLICATES = 19, 9999
 Measure = tuple[float, int, str | None]  # value, of how many normal variables it is the largest, which one it is
 _STD = NormalDist()
 _TINY = 1e-300
-_SMALL = 1e-6
+_SMALL, _WIDE = 1e-6, 0.2  # below the first value a step of a thousandth can be lost in rounding; the step used there
 _CLOSE = 3.841458820694124  # 95 % quantile of chi-squared with one degree of freedom
 _STEP = 1e-3  # of the difference quotients: in the logarithm, or in the value itself where that has an end
 
@@ -247,11 +247,29 @@ def _around(name: str, value: float) -> tuple[float, float]:
     """Two values a little below and above ``value``, inside the range of the parameter."""
     if name in ("bias_ar", "prior_one"):
         return max(0.0, value - _STEP), min(1.0, value + _STEP)
-    if value == 0.0:
-        return 0.0, _STEP
-    if value < _SMALL:  # an estimate at its lower end: a step in proportion would be lost in the rounding of the scores
-        return 0.0, value + _STEP * _SMALL
-    return value * (1.0 - _STEP), value * (1.0 + _STEP)
+    return (value * (1.0 - _STEP), value * (1.0 + _STEP)) if value > 0.0 else (0.0, _STEP)
+
+
+def _slopes(model: HybridModel, sessions: Sessions, name: str) -> tuple[list[float], float, float]:
+    """Slope of ``log p(y_t | past)`` in one parameter for every reading, and the two values it was taken between.
+
+    A search that ends at the lower end of a range leaves an estimate of 1e-11, and a thousandth of that can move the
+    scores by less than they are rounded. A step on any other scale than that of the value is no way out: a rate next to
+    zero can bend the likelihood on the scale of the rate itself, whatever the size of the change. So the step is a
+    fifth of the value there, and a second one of half the length removes the error of second order (Richardson).
+    """
+
+    def quotient(low: float, high: float) -> list[float]:
+        a, b = (_increments(with_parameters(model, {name: v}), sessions, "one-gaussian", 1.0) for v in (low, high))
+        return [(q - p) / (high - low) for p, q in zip(a, b, strict=True)]
+
+    value = hybrid_parameters(model)[name]
+    if name in ("bias_ar", "prior_one") or not 0.0 < value < _SMALL:
+        low, high = _around(name, value)
+        return quotient(low, high), low, high
+    low, high = value * (1.0 - _WIDE), value * (1.0 + _WIDE)
+    wide, half = quotient(low, high), quotient(value * (1.0 - 0.5 * _WIDE), value * (1.0 + 0.5 * _WIDE))
+    return [(4.0 * h - w) / 3.0 for h, w in zip(half, wide, strict=True)], low, high
 
 
 def _score_tests(model: HybridModel, sessions: Sessions, free: Sequence[str]) -> list[tuple[str, float]]:
@@ -274,19 +292,14 @@ def _score_tests(model: HybridModel, sessions: Sessions, free: Sequence[str]) ->
         left = fsum(v * v for v in column)
         return column, left if left > 1e-9 * size else 0.0
 
-    def slope(name: str) -> tuple[list[float], float, float]:
-        low, high = _around(name, own[name])
-        a, b = (_increments(with_parameters(model, {name: v}), sessions, "one-gaussian", 1.0) for v in (low, high))
-        return [(q - p) / (high - low) for p, q in zip(a, b, strict=True)], low, high
-
     for name in free:
-        column, size = rest(slope(name)[0])
+        column, size = rest(_slopes(model, sessions, name)[0])
         if size > 0.0:
             basis.append([v / sqrt(size) for v in column])
     out = []
     for name in own:
         if name not in free:
-            column, low, high = slope(name)
+            column, low, high = _slopes(model, sessions, name)
             column, size = rest(column)
             z = fsum(column) / sqrt(size) if size > 0.0 else 0.0
             out.append((name, max(0.0, z) if own[name] == low else min(0.0, z) if own[name] == high else z))

@@ -9,6 +9,7 @@ every simulated data set gets an estimate of its own.
 import json
 import random
 from dataclasses import replace
+from decimal import Decimal, localcontext
 from math import fsum, sqrt
 from statistics import NormalDist
 
@@ -25,6 +26,7 @@ from atomic_information_lab.hybrid_check import (
     _mean_and_spread,
     _nominal,
     _score_tests,
+    _slopes,
     check_hybrid,
     predictive_scores,
 )
@@ -245,13 +247,62 @@ def test_suspects_are_all_parameters_that_explain_the_readings_about_equally_wel
     assert suspects((2.8, 0.0, 0.0)) == () and suspects((2.8, 0.0, 0.0), 0.2) == ("a",)
 
 
-@pytest.mark.parametrize("name", ["bias_prior_var", "bias_drift_var", "k01"])
-def test_an_estimate_at_its_lower_end_leaves_no_rounding_in_the_score_tests(name):
-    """The search ends at exp(-25). A step in proportion to that moves the likelihood by less than it is rounded."""
-    m = HybridModel()
-    data = draw(m, CYCLE * 6, 6, 24)
-    a, b = (dict(_score_tests(with_parameters(m, {name: v}), data, FREE)) for v in (1.4e-11, 1.7e-11))
-    assert a == pytest.approx(b, abs=1e-5) and max(map(abs, a.values())) > 0.1
+def exact_slopes(model, name, sessions):
+    """Slopes of ``log p(y_t | past)`` in one parameter from the one-Gaussian filter in 60 digits, step 1e-20."""
+
+    def logs(value):
+        par = {k: Decimal(v) for k, v in hybrid_parameters(model).items()} | {name: value}
+        rho, start, out = par["bias_ar"], par["prior_one"], []
+        reference = {a.name: a.reads_reference for a in model.actions}
+        for plan, ys in sessions:
+            state = [(1 - start, Decimal(0), par["bias_prior_var"]), (start, Decimal(0), par["bias_prior_var"])]
+            for a, y in zip(plan, ys, strict=True):
+                k01, k10, noise = (
+                    par["k01"] * par[f"backaction:{a}"],
+                    par["k10"] * par[f"backaction:{a}"],
+                    par[f"noise:{a}"],
+                )
+                flips = (1 - (-k01 - k10).exp()) / (k01 + k10)
+                move = ((1 - k01 * flips, k01 * flips), (k10 * flips, 1 - k10 * flips))
+                parts = ([], [])
+                for x, (w, m, v) in enumerate(state):
+                    pred = rho * rho * v + par["bias_drift_var"]
+                    s = pred + noise
+                    for to in (0, 1):
+                        r = Decimal(y) - rho * m - (0 if reference[a] else to)
+                        weight = w * move[x][to] / s.sqrt() * (-r * r / (2 * s)).exp()
+                        parts[to].append((weight, rho * m + pred / s * r, pred * noise / s))
+                total = sum(w for part in parts for w, _m, _v in part)
+                out.append(total.ln())
+                state = []
+                for part in parts:
+                    mass = sum(w for w, _m, _v in part)
+                    mean = sum(w * m for w, m, _v in part) / mass
+                    state.append((mass / total, mean, sum(w * (v + (m - mean) ** 2) for w, m, v in part) / mass))
+        return out
+
+    with localcontext() as context:
+        context.prec = 60
+        value = Decimal(hybrid_parameters(model)[name])
+        h = value * Decimal("1e-20")
+        return [float((b - a) / (2 * h)) for a, b in zip(logs(value - h), logs(value + h), strict=True)]
+
+
+@pytest.mark.parametrize("flips", [True, False])
+@pytest.mark.parametrize("value", [1.4e-11, 1e-8, 5e-7, 1e-3])
+@pytest.mark.parametrize("name", ["bias_prior_var", "bias_drift_var", "noise:fast", "k01", "k10", "backaction:fast"])
+def test_slopes_against_60_digits(name, value, flips):
+    """Also at the lower end of a range, where the search leaves an estimate at exp(-25) = 1.4e-11.
+
+    With a step of a thousandth of that, rounding was up to a tenth of the slope. A fixed smallest step is wrong by
+    90 % for a rate, because one reading can have a slope of 1e10. What is left here, 0.2 % at most, is rounding.
+    """
+    source = HybridModel() if flips else HybridModel(k01=0.0, k10=0.0, prior_one=0.0)
+    data = draw(source, CYCLE * 4, 3, 24)
+    m = with_parameters(HybridModel(), {name: value})
+    got, want = _slopes(m, data, name)[0], exact_slopes(m, name, data)
+    miss = fsum((a - b) ** 2 for a, b in zip(got, want, strict=True))
+    assert sqrt(miss / fsum(w * w for w in want)) < (5e-3 if value < 1e-6 else 1e-5)
 
 
 def test_the_level_is_exact_when_nothing_is_estimated():

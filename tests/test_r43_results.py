@@ -83,7 +83,7 @@ SMALL, LARGE = (1 / 64, 1 / 16), (1.0, 4.0, 16.0)
 
 def test_the_readme_table_is_the_file():
     text = (ROOT / "README.md").read_text(encoding="utf-8")
-    text = text[text.index("### Planning in the hybrid model") : text.index("## How it is verified")]
+    text = text.split("### Planning in the hybrid model", 1)[1].split("\n### ", 1)[0]
     rows = [
         line.strip("| ").split(" | ") for line in text.splitlines() if line.startswith("| 1") or line.startswith("| 4")
     ]
