@@ -26,6 +26,7 @@ from .hybrid import (
     particle_filter,
     simulate_session,
 )
+from .hybrid_check import DEPARTURES, HYBRID_CHECK_SCOPE, Departure, HybridCheck, check_hybrid, predictive_scores
 from .hybrid_fit import (
     HYBRID_FIT_SCOPE,
     HybridFit,
@@ -191,6 +192,12 @@ __all__ = [
     "likelihood_interval",
     "session_information",
     "start_information",
+    "DEPARTURES",
+    "HYBRID_CHECK_SCOPE",
+    "Departure",
+    "HybridCheck",
+    "check_hybrid",
+    "predictive_scores",
     "MeanRatio",
     "PairedDifference",
     "PredictiveCheck",

@@ -121,6 +121,23 @@ def _build_parser() -> argparse.ArgumentParser:
     )
     fp.add_argument("--level", type=_finite_float, default=0.95, help="confidence level of the intervals")
     fp.add_argument("--no-intervals", action="store_true", help="estimates only (intervals take most of the time)")
+    ck = sub.add_parser(
+        "hybrid-check",
+        help="switching linear-Gaussian hybrid: do the recorded sessions fit the model whose parameters are estimated "
+        "from them? Seven measures of misfit, among them a score test of every parameter not estimated (R45)",
+    )
+    ck.add_argument(
+        "--sessions",
+        required=True,
+        help='JSON file: a list of {"plan": [...], "readings": [...]}, one entry per session',
+    )
+    ck.add_argument("--prior-sd", type=_finite_float, help="as in hybrid-fit")
+    ck.add_argument(
+        "--replicates", type=int, default=0, help="simulated data sets (default 0: quick check without them)"
+    )
+    ck.add_argument("--level", type=_finite_float, default=0.05, help="level of the test")
+    ck.add_argument("--seed", type=int, default=0)
+    ck.add_argument("--known", action="store_true", help="test the values below as they are, estimate nothing")
     many = sub.add_parser(
         "hybrid-sessions",
         help="switching linear-Gaussian hybrid: how many sessions of a plan until its parameters are known to a target "
@@ -131,14 +148,14 @@ def _build_parser() -> argparse.ArgumentParser:
     many.add_argument("--target", type=_finite_float, default=0.2, help="standard error of log(parameter)")
     many.add_argument("--simulated", type=int, default=100, help="simulated sessions behind the information")
     many.add_argument("--seed", type=int, default=0)
-    for q in (fp, many):
+    for q in (fp, ck, many):
         q.add_argument(
             "--free",
             default="k01,k10,prior_one,bias_prior_var,bias_drift_var",
             help="comma-separated parameters to estimate, also bias_ar, noise:ACTION, backaction:ACTION; the values "
             "below are the starting point for these and the truth for all others",
         )
-    for q in (hp, ahead, fp, many):
+    for q in (hp, ahead, fp, ck, many):
         q.add_argument("--k01", type=_finite_float, default=0.07)
         q.add_argument("--k10", type=_finite_float, default=0.045)
         q.add_argument("--prior-one", type=_finite_float, default=0.5)
@@ -497,6 +514,18 @@ def _hybrid_fit(args) -> dict:
     return out
 
 
+def _hybrid_check(args) -> dict:
+    from .hybrid_check import check_hybrid
+
+    sessions, free = _read_sessions(args.sessions), () if args.known else _names(args.free)
+    if not args.known and not free:
+        raise ValueError("--free names no parameter; use --known to test the given values")
+    options = {"prior_sd": args.prior_sd, "replicates": args.replicates, "seed": args.seed, "level": args.level}
+    out = dataclasses.asdict(check_hybrid(_hybrid_model(args), sessions, free, **options))
+    del out["simulated"]
+    return out
+
+
 def _hybrid_sessions(args) -> dict:
     from .hybrid_fit import session_information, start_information
 
@@ -619,6 +648,8 @@ def main(argv: list[str] | None = None) -> int:
             out = _hybrid_plan(args)
         elif args.command == "hybrid-fit":
             out = _hybrid_fit(args)
+        elif args.command == "hybrid-check":
+            out = _hybrid_check(args)
         elif args.command == "hybrid-sessions":
             out = _hybrid_sessions(args)
         else:
