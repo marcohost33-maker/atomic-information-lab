@@ -595,6 +595,27 @@ def _c5_r41(proto_pre: str | None, results_text: str | None) -> dict:
     }
 
 
+R42_ROWS = {
+    "base_seed": ("base seed", int),
+    "bases": ("base settings", int),
+    "anchored": ("base settings with reference readings", int),
+    "levels": ("noise levels", _levels),
+    "sessions_p": ("sessions campaign P, per cell", int),
+    "sessions_l": ("sessions campaign L, per cell", int),
+    "sessions_g": ("sessions campaign G, per cell", int),
+    "sessions_x": ("sessions campaign X, per cell", int),
+    "readings_short": ("readings short plan", int),
+    "readings_long": ("readings long plan", int),
+    "reference_width": ("width of the reference", float),
+    "design_digest": ("design digest", str),
+}
+
+
+def r42_protocol_setting(text: str) -> dict:
+    """Seed, base settings, levels, session counts, plan lengths, reference and digest of the R42 protocol."""
+    return _setting_rows(text, R42_ROWS)
+
+
 def _c5_r39(proto_pre: str | None, results_text: str | None) -> dict:
     want = r39_protocol_setting(proto_pre or "")
     got = r39_results_setting(json.loads(results_text or "{}"))
