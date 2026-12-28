@@ -850,7 +850,35 @@ Not checked in R41: other `N`, plan lengths other than 100, noise factors outsid
 box; a predictor from several parameters at once; a lower threshold on new ground; the written bit; the unbiasedness of
 the scoring on plans longer than 12 readings beyond the identity; platforms other than Linux with glibc; any instrument.
 
-## 16. Not checked
+## 16. R42 merging against sampling (2026-12-28, same-family)
+
+Not run yet: `docs/HYBRID_MERGE_PROTOCOL.md` is a draft until its registration commit. The findings follow from the results file.
+
+## 17. R43 planning with STOP in the hybrid model (2026-12-28, same-family)
+
+`src/atomic_information_lab/hybrid_plan.py`, `scripts/hybrid_planning.py`, `docs/HYBRID_PLANNING_RESULTS.json`. Deterministic
+figures on a declared grid of 54 cases (18 variants of the default model, one to three readings); no prediction was
+registered and no statement about other models follows. It closes the gap named in R37 ("planning in the hybrid model").
+
+| ID | Finding | Verdict | Evidence |
+|---|---|---|---|
+| N-91 | Merging makes planning in the hybrid model affordable, and the values are right to the accuracy stated. One reading ahead they agree with Simpson integrals over the path sum to 3e-8, a fixed plan of two readings to 1e-5; with a free choice after the first reading both rules have kinks to integrate and agree to 2e-3. Each stored value was computed on two grids: the largest relative difference is 1.7 % (offset variance 1/16, three readings, the greedy rule, whose value jumps where the rule changes its mind), and below 0.6 % in the other 53 cases. The value of the two-step rule equals the average loss of 1500 simulated sessions within 3.5 standard errors. | confirmed by independent computation | `tests/_hybrid_plan_oracle.py`, `tests/test_r43_plan.py`, `tests/test_r43_results.py` |
+| N-92 | A one-step rule cannot see the use of a calibration. Before the first target reading the offset is independent of both bits, so a reference reading carries no information one step ahead (proof in one line; for the written bit it is a pure cost). With two readings left, the best rule starts with the reference in all nine cases with an offset variance of 1 or more and in none of the nine below. The greedy rule loses 1.3 % to 3.4 % at offset variances 1 and 4; at 16 it stops at once, at a loss of 0.25 where 0.08 to 0.16 is possible. It also fails once where the offset is nearly known: at variance 1/64 and doubled noise it prefers the precise action and loses 17 % with two readings and 25 % with three. | measured on the grid; first sentence exact | as above |
+| N-93 | With three readings the best order is to read first and calibrate afterwards. The best rule starts with the target in all 18 cases, and the best fixed plan is fast, reference, fast in the 15 cases with an offset variance of 1/16 or more. At variance 1 and default noise, starting with the reference costs 2.9 % more. Therefore the two-step rule, which plans for the two readings it sees, is worse than the greedy one there: it loses 1.7 % to 2.9 % for offset variances from 1 upwards and nothing measurable (below 1e-4) up to 1/4. A deeper look-ahead is not a safe replacement for the full depth. | measured on the grid | as above |
+| N-94 | Looking at the data is worth 2 % to 20 % of the loss of the best fixed plan with three readings, most (12 % to 20 %) where the offset is nearly known. With two readings and an offset variance of 1 or more it is worth less than 0.1 %: both readings are then needed, whatever the first one says. | measured on the grid | as above |
+
+**Self-critique.** (1) At most four readings, and three in every figure: the order "read, calibrate, read" says nothing about long
+sessions. (2) One objective (`alpha` = 0.5, price of energy 0.012, no retention price) and one set of three actions; energies, back-action
+and noise are invented. (3) The first version of N-92 said that the greedy rule never starts with a reference reading in any
+model. That was wrong: a reference reading also acts on the bit, and with a strong decay it can pay to erase the
+current bit in order to know it (`tests/test_r43_plan.py` keeps the example). (4) The parameters are taken as known.
+
+Mutants M106–M111 (`hybrid_plan.py`); 111 in total.
+
+Not checked in R43: horizons beyond three on the grid; other objectives and catalogues; planning with unknown parameters; the
+robustness of the best rule against a wrong model.
+
+## 18. Not checked
 
 R6 figures, rounds R1–R7, the literature list of the earlier report, any
 statement about other projects, Python < 3.12.

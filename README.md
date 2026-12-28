@@ -644,9 +644,9 @@ Under the model the predictive check rejects 2 of 40 sessions for each filter wi
 CLI: `hybrid --plan fast,fast,precise,reference --repeat 50 [--kind discrete|optimal|bootstrap|exact]
 [--particles N] [--seed S] [--lag L]` simulates one session and filters it. Exact figures carry
 `scope = MODEL_INTERNAL_EXACT_SWITCHING_LINEAR_GAUSSIAN`, particle figures
-`scope = MONTE_CARLO_ESTIMATE_SWITCHING_LINEAR_GAUSSIAN`. Not covered: planning (which reading
-to take next) in the hybrid model, estimating its parameters, and any other smoother for the
-written bit than the fixed lag.
+`scope = MONTE_CARLO_ESTIMATE_SWITCHING_LINEAR_GAUSSIAN`. Not covered here: planning (which reading
+to take next; added in R43, below), estimating the parameters of the hybrid model, and any other
+smoother for the written bit than the fixed lag.
 
 ### The hybrid line across a parameter region: a blind follow-up (R38, pre-registered)
 
@@ -950,6 +950,40 @@ run (post hoc). At equal run time, tested for `N` = 32 only and not registered, 
 filter was ahead in 26 of 30 base settings between 3/8 and 9/16. A predictor built from noise, switching rates and drift
 together was not tried. New in the package: `median_interval` and `share_interval` (Clopper-Pearson).
 
+### Planning in the hybrid model: read first, calibrate afterwards (R43)
+
+The hybrid line could filter but not say which reading to take next. `hybrid_plan.py` closes that gap: `HybridPlanner(model,
+objective)` computes the best rule with STOP for at most four further readings, by dynamic programming over the merged
+components with an integral over the reading. It is numerical, not exact; `step` and `width` set the accuracy, and every
+stored figure was computed on two grids (largest relative difference 1.7 %, 0.6 % in all cells but one).
+
+`docs/HYBRID_PLANNING_RESULTS.json` holds 54 deterministic cases: the default model with the prior variance of the
+sensor offset from 1/64 to 16, the noise variance at half, one and two times its default, and one to three readings. No
+prediction was registered; these are figures, not tests of a hypothesis. Default noise:
+
+| Prior variance of the offset | Best rule, 3 readings | First reading | Greedy rule | Two-step rule | Best fixed plan |
+|---|---|---|---|---|---|
+| 1/64 | 0.0674 | fast | 0.0680 | 0.0674 | 0.0843 |
+| 1/16 | 0.0793 | fast | 0.0819 | 0.0793 | 0.0938 |
+| 1/4 (default) | 0.0902 | fast | 0.0905 | 0.0902 | 0.0969 |
+| 1 | 0.0936 | fast | 0.0936 | 0.0963 | 0.0982 |
+| 4 | 0.0940 | fast | 0.0940 | 0.0966 | 0.0986 |
+| 16 | 0.0941 | fast | 0.2500 | 0.0966 | 0.0987 |
+
+* **A one-step rule cannot see what a calibration is for.** Before the first target reading the offset is independent of
+  both bits, so one step ahead a reference reading carries no information, in any model of this class (it can only act on the
+  current bit through its back-action). In none of the cases here does the greedy rule start with one. With two readings left the best rule starts with the reference as soon as the prior variance of the
+  offset is 1 or more; the greedy rule loses 1.3 % to 3.4 % there, and at 16 it stops at once and leaves the whole loss of 0.25
+  where 0.08 to 0.16 is possible.
+* **With three readings the order turns round.** The best rule then starts with the target in all 18 models, and the best fixed
+  plan is fast, reference, fast wherever the offset variance is 1/16 or more: the bit is read at once and the reading is
+  understood afterwards. Calibrating first costs 2.9 % more at a prior variance of 1 (default noise).
+* **So looking two steps ahead is not enough either.** For offset variances from 1 upwards the two-step rule plans for the
+  two readings it sees, starts with the reference and loses 1.7 % to 2.9 %; up to 1/4 it loses nothing measurable. When three readings are
+  affordable, use the full depth (`solve(horizon=3)`, seconds in pure Python).
+* **Looking at the data pays** 2 % to 20 % of the loss of the best fixed plan with three readings, most where the offset is
+  nearly known; with two readings and an offset variance of 1 or more, nothing.
+
 ## How it is verified
 
 * **Independent oracle** (`tests/_oracle.py`, no import of the package):
@@ -986,8 +1020,8 @@ together was not tried. New in the package: `median_interval` and `share_interva
   the only check that sees a consistent transcription error such as swapped
   rates.
 * **Reproducible mutation probe** (`scripts/mutation_probe.py`, four sharded CI jobs balanced by measured suite cost, `--shard K/N`):
-  99 mutants (model, planner, retention, identifiability, estimator, profile likelihood, the
-  Gaussian line, the hybrid line, the session-paired statistics and the cluster-level tests; the
+  111 mutants (model, planner, retention, identifiability, estimator, profile likelihood, the
+  Gaussian line, the hybrid line with its merged filter and its planner, the session-paired statistics and the cluster-level tests; the
   count is pinned by a test) are applied to a copy of `src/`; each
   suite's verdict (`relation`, `guard`, `survives`, `hang`) is compared with the
   expected one, after a green baseline and a check that the copy is what was
@@ -1073,6 +1107,19 @@ together was not tried. New in the package: `median_interval` and `share_interva
   figures with code written again, the evaluated cells against the pilot values, one cell recomputed from all 1000 sessions
   (Linux), provenance from git, and the chain `r41` with 18 altered settings and two broken histories as negative
   controls. Mutants M96–M99.
+* **Merged filter** (R42, `tests/test_r42_*.py`): the two points of a cell against a case solved by hand and against the
+  moments of random cells; one merge against the proven bound, with a worst case that reaches 85 % of it; the average total
+  variation of the joint posterior of both bits and the offset against the bound for whole sessions; short sessions against
+  the path sum of `tests/_hybrid_oracle.py`, long ones against a point-mass filter (`tests/_hybrid_grid.py`) that knows
+  neither paths nor components; the number of components against its limit; relabelling the bit. The registered results are
+  re-derived from the cell figures with code written before the run and independently of the runner (zones, sign tests in
+  exact rational arithmetic, Holm, medians, control); one cell is recomputed from the registered streams (Linux);
+  provenance and the chain `r42` are checked from git, with 18 altered settings and two broken histories as negative
+  controls. Mutants M100–M105.
+* **Planning in the hybrid model** (R43, `tests/test_r43_*.py`): values one and two readings ahead against nested Simpson
+  integrals over the path sum (`tests/_hybrid_plan_oracle.py`; another rule, other points, no recursion in the belief); the
+  value of a rule against 1500 simulated sessions filtered exactly; limits with a known answer; the inequalities every
+  dynamic programme obeys; the greedy rule's blindness for calibration on 25 random models. Mutants M106–M111.
 * **Restartable runs** (`scripts/run_journal.py`, `tests/test_run_journal.py`; for registered runs after
   R41, whose first attempt was lost to a restart of the machine): a run killed between units, inside the
   last line of its journal or after a worker's error ends with the result of the uninterrupted run, bit
@@ -1107,6 +1154,9 @@ python -m atomic_information_lab lr-interval --design fast,reference,precise --k
 python -m atomic_information_lab gaussian --horizon 6
 python -m atomic_information_lab hybrid --plan fast,fast,precise,reference --repeat 50 --seed 3
 python -m atomic_information_lab hybrid --plan fast,fast,precise,reference --repeat 2 --kind exact
+python -m atomic_information_lab hybrid --plan fast,fast,precise,reference --repeat 50 --kind merged --width 0.5
+python -m atomic_information_lab hybrid-plan --horizon 2 --bias-prior-var 4
+python -m atomic_information_lab hybrid-plan --horizon 1 --history reference=0.31,fast=1.12
 ```
 
 ```python
@@ -1121,13 +1171,19 @@ from atomic_information_lab import optimal_policy, policy_profile
 profile = policy_profile(pr, optimal_policy(pr), 4)
 print(profile.bayes_risk, profile.information_initial_bits, profile.p_changed, profile.expected_energy)
 
-from atomic_information_lab import HybridModel, fixed_lag_initial, particle_filter, predictive_check, simulate_session
+from atomic_information_lab import HybridModel, fixed_lag_initial, merged_filter, predictive_check, simulate_session
 
 model, plan = HybridModel(), ("fast", "fast", "precise", "reference") * 50
 session = simulate_session(model, plan, seed=3)  # hidden truth and 200 readings
-trace = particle_filter(model, plan, session.readings, particles=64, kind="discrete", seed=4)
+trace = merged_filter(model, plan, session.readings, width=0.5)  # deterministic, error bounded
 print(trace.current[-1], fixed_lag_initial(trace, 16))  # P(x = 1 | readings), P(x0 = 1 | first 16)
 print(predictive_check(trace.pit).reject)  # do the readings contradict the model?
+
+from atomic_information_lab import HybridPlanner
+
+planner = HybridPlanner(model)  # which reading next, or stop?
+belief = planner.update(planner.initial_belief(), "reference", 0.31)
+print(planner.solve(belief, horizon=2))  # Decision(value=..., action=...)
 ```
 
 Run the tests: `python -m pip install pytest && python -m pytest`.
@@ -1139,7 +1195,8 @@ Run the tests: `python -m pip install pytest && python -m pytest`.
   Python 3.12); the whole test suite about six minutes (Linux, Python 3.13, 2026-12-07).
 * Discrete core: binary observations, static model index, one bit, planning over at most five
   readings. The Gaussian line plans open loop. The hybrid line *filters* long sequences (tested up
-  to 2000 readings) but does not plan and does not estimate parameters; its particle figures are
+  to 2000 readings) and *plans* at most four readings ahead (R43; numerical, known parameters, figures for three
+  readings and one objective); it does not estimate parameters. Its particle figures are
   Monte Carlo estimates with intervals over sessions, not exact values, and its reference on long
   sequences is itself a particle filter: checked against a second filter family for the current bit
   (R38, twelve settings), not reliable for the written bit. Statements about a parameter region rest

@@ -82,16 +82,33 @@ def _build_parser() -> argparse.ArgumentParser:
     )
     hp.add_argument("--plan", required=True, help="comma-separated action names, e.g. fast,fast,precise,reference")
     hp.add_argument("--repeat", type=int, default=1, help="repeat the plan this many times (default 1)")
-    hp.add_argument("--kind", choices=("discrete", "optimal", "bootstrap", "exact"), default="discrete")
-    hp.add_argument("--particles", type=int, default=256, help="number of particles (ignored for --kind exact)")
+    hp.add_argument("--kind", choices=("discrete", "optimal", "bootstrap", "exact", "merged"), default="discrete")
+    hp.add_argument("--particles", type=int, default=256, help="number of particles (not for exact and merged)")
+    hp.add_argument(
+        "--width", type=_finite_float, default=0.5, help="cell width of --kind merged, in standard deviations"
+    )
     hp.add_argument("--seed", type=int, default=0, help="seed of the simulated session and of the filter")
     hp.add_argument("--lag", type=int, default=16, help="readings after which the written-bit estimate is frozen")
-    hp.add_argument("--k01", type=_finite_float, default=0.07)
-    hp.add_argument("--k10", type=_finite_float, default=0.045)
-    hp.add_argument("--prior-one", type=_finite_float, default=0.5)
-    hp.add_argument("--bias-prior-var", type=_finite_float, default=0.25)
-    hp.add_argument("--bias-drift-var", type=_finite_float, default=0.01)
-    hp.add_argument("--bias-ar", type=_finite_float, default=1.0)
+    ahead = sub.add_parser(
+        "hybrid-plan",
+        help="switching linear-Gaussian hybrid: stop now, or which reading next? (dynamic programming, R43)",
+    )
+    ahead.add_argument("--horizon", type=int, default=2, help="readings still allowed (at most 4; 3 takes seconds)")
+    ahead.add_argument(
+        "--history", default="", help="readings taken so far as action=value, e.g. reference=0.31,fast=1.12"
+    )
+    ahead.add_argument("--alpha", type=_finite_float, default=0.5)
+    ahead.add_argument("--energy-lambda", type=_finite_float, default=0.012)
+    ahead.add_argument("--retention-weight", type=_finite_float, default=0.0)
+    ahead.add_argument("--step", type=_finite_float, default=0.5, help="grid of the integral, in standard deviations")
+    ahead.add_argument("--width", type=_finite_float, default=1.0, help="cell width of the belief")
+    for q in (hp, ahead):
+        q.add_argument("--k01", type=_finite_float, default=0.07)
+        q.add_argument("--k10", type=_finite_float, default=0.045)
+        q.add_argument("--prior-one", type=_finite_float, default=0.5)
+        q.add_argument("--bias-prior-var", type=_finite_float, default=0.25)
+        q.add_argument("--bias-drift-var", type=_finite_float, default=0.01)
+        q.add_argument("--bias-ar", type=_finite_float, default=1.0)
     sp = sub.add_parser("solve", help="solve one single-model instance")
     sp.add_argument("--horizon", type=int, required=True)
     sp.add_argument("--k01", type=_finite_float, default=0.07)
@@ -355,10 +372,50 @@ def _gaussian(args) -> dict:
     return out
 
 
+def _hybrid_model(args):
+    from .hybrid import HybridModel
+
+    return HybridModel(
+        k01=args.k01,
+        k10=args.k10,
+        prior_one=args.prior_one,
+        bias_prior_var=args.bias_prior_var,
+        bias_drift_var=args.bias_drift_var,
+        bias_ar=args.bias_ar,
+    )
+
+
+def _hybrid_plan(args) -> dict:
+    from .hybrid_plan import HYBRID_PLAN_SCOPE, HybridPlanner
+
+    objective = Objective(args.alpha, args.energy_lambda, args.retention_weight)
+    planner = HybridPlanner(_hybrid_model(args), objective, step=args.step, width=args.width)
+    belief, history = planner.initial_belief(), []
+    for item in (part.strip() for part in args.history.split(",") if part.strip()):
+        name, sep, value = item.partition("=")
+        try:
+            y = float(value)
+        except ValueError:
+            y = math.nan
+        if not sep or not math.isfinite(y):
+            raise ValueError(f"--history entries are action=value with a finite value, got {item!r}")
+        belief = planner.update(belief, name.strip(), y)
+        history.append([name.strip(), y])
+    best = planner.solve(belief, args.horizon)
+    return {
+        "scope": HYBRID_PLAN_SCOPE,
+        "history": history,
+        "belief": {**belief.marginals(), "components": len(belief.components)},
+        "horizon": args.horizon,
+        "next": best.action,
+        "value": best.value,
+        "option_values": planner.action_values(belief, args.horizon),
+    }
+
+
 def _hybrid(args) -> dict:
     from .hybrid import (
         MAX_HYBRID_STEPS,
-        HybridModel,
         exact_filter,
         fixed_lag_initial,
         particle_filter,
@@ -372,17 +429,14 @@ def _hybrid(args) -> dict:
     if not 1 <= args.repeat or len(names) * args.repeat > MAX_HYBRID_STEPS:
         raise ValueError(f"--repeat out of range (at most {MAX_HYBRID_STEPS} readings in total)")
     plan = names * args.repeat
-    model = HybridModel(
-        k01=args.k01,
-        k10=args.k10,
-        prior_one=args.prior_one,
-        bias_prior_var=args.bias_prior_var,
-        bias_drift_var=args.bias_drift_var,
-        bias_ar=args.bias_ar,
-    )
+    model = _hybrid_model(args)
     session = simulate_session(model, plan, args.seed)
     if args.kind == "exact":
         trace = exact_filter(model, plan, session.readings)
+    elif args.kind == "merged":
+        from .hybrid_merge import merged_filter
+
+        trace = merged_filter(model, plan, session.readings, width=args.width)
     else:
         trace = particle_filter(
             model, plan, session.readings, particles=args.particles, kind=args.kind, seed=stream_seed(args.seed, 1)
@@ -458,6 +512,8 @@ def main(argv: list[str] | None = None) -> int:
             out = _gaussian(args)
         elif args.command == "hybrid":
             out = _hybrid(args)
+        elif args.command == "hybrid-plan":
+            out = _hybrid_plan(args)
         else:
             pr = Problem(
                 (Hypothesis(args.k01, args.k10, args.bias_flip),),
@@ -485,8 +541,7 @@ def main(argv: list[str] | None = None) -> int:
                 prof = policy_profile(pr, optimal_policy(pr, allow_stop=not args.forced), args.horizon)
                 out["profile"] = dataclasses.asdict(prof)
     except (ValueError, ArithmeticError, OSError) as exc:
-        calibration_commands = ("identify", "designs", "profile-likelihood", "lr-interval", "gaussian", "hybrid")
-        own_range = args.command in calibration_commands or getattr(args, "table", None) == "gaussian"
+        own_range = args.command not in ("reproduce", "solve") or getattr(args, "table", None) == "gaussian"
         hint = "" if own_range else f" (horizon range 0..{MAX_HORIZON})"
         print(f"error: {exc}{hint}", file=sys.stderr)
         return 2

@@ -26,6 +26,8 @@ from .hybrid import (
     particle_filter,
     simulate_session,
 )
+from .hybrid_merge import MERGED_SCOPE, component_limit, error_bound, merge_error, merged_filter
+from .hybrid_plan import HYBRID_PLAN_SCOPE, HybridBelief, HybridPlanner
 from .identifiability import (
     Calibration,
     Design,
@@ -153,6 +155,14 @@ __all__ = [
     "exact_filter",
     "particle_filter",
     "fixed_lag_initial",
+    "MERGED_SCOPE",
+    "merged_filter",
+    "merge_error",
+    "error_bound",
+    "component_limit",
+    "HYBRID_PLAN_SCOPE",
+    "HybridBelief",
+    "HybridPlanner",
     "MeanRatio",
     "PairedDifference",
     "PredictiveCheck",

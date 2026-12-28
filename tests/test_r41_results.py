@@ -483,7 +483,7 @@ def _flat(path: str, start: str, end: str | None = None) -> str:
 def _texts() -> tuple[str, str, str]:
     return (
         _flat(PROTOCOL, "\n## Outcome"),
-        _flat("docs/FINDINGS.md", "\n## 15. R41", "\n## 16. Not checked"),
+        _flat("docs/FINDINGS.md", "\n## 15. R41", "\n## 16. R42"),
         _flat("README.md", "\n### Rule against noise level", "\n## How it is verified"),
     )
 

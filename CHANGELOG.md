@@ -5,6 +5,21 @@ Changelog; versioning: SemVer.
 
 ## [Unreleased]
 
+### Added -- R43: planning with STOP in the hybrid model
+- `hybrid_plan.py`: `HybridPlanner` (best rule, value of every option, look-ahead rules, best fixed plan, evaluation of any
+  rule) and `HybridBelief`, for at most four further readings; dynamic programming over merged components with a trapezoidal
+  rule for the reading. CLI `hybrid-plan [--history reference=0.31,fast=1.12]`.
+- `scripts/hybrid_planning.py` and `docs/HYBRID_PLANNING_RESULTS.json`: 54 deterministic cases, each on two grids. Findings
+  N-91 to N-94 (FINDINGS section 17): a one-step rule cannot see the use of a calibration; with three readings the best
+  order is to read first and calibrate afterwards; the two-step rule is no safe replacement for the full depth.
+- Tests: `tests/test_r43_plan.py` against nested Simpson integrals over the path sum (`tests/_hybrid_plan_oracle.py`) and
+  against simulated sessions; `tests/test_r43_results.py` ties the figures in the texts to the file. Mutants M106-M111.
+
+### Added -- R42: a deterministic filter for long sessions with an error bound
+- `hybrid_merge.py`: `merged_filter`, `merge_error`, `error_bound`, `component_limit`; CLI `hybrid --kind merged [--width W]`.
+  `hybrid.py` is unchanged, so every stored result of R37 to R41 stays reproducible. Mutants M100-M105 (111 in total with R43).
+- `tests/_hybrid_grid.py`: a point-mass filter as a second independent reference, for sessions of any length.
+
 ### Added -- R41: contest between the self-diagnosis rule and the noise level (64 new base settings)
 - Pre-registered run: `docs/HYBRID_CONTEST_PROTOCOL.md`, `scripts/hybrid_contest.py`, `tests/test_r41_runner.py`, exploration
   `docs/HYBRID_CONTEST_EXPLORATION.json`; registration `b9b597c`, results `docs/HYBRID_CONTEST_RESULTS.json` alone in `824e18f`.

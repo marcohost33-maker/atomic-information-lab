@@ -69,6 +69,10 @@ TOOLS = "tests/test_r39_tools.py"
 ESS = "tests/test_r39_ess.py"
 CLUSTER = "tests/test_r40_tools.py"
 FREE = "tests/test_r41_tools.py"
+MERGE_FILE = "atomic_information_lab/hybrid_merge.py"
+PLAN_FILE = "atomic_information_lab/hybrid_plan.py"
+MERGE = "tests/test_r42_merge.py"
+PLAN = "tests/test_r43_plan.py"
 
 # id: (file, old, new, what it breaks, {suite: expected verdict})
 MUTANTS = {
@@ -779,6 +783,90 @@ MUTANTS = {
         "the upper end uses the beta parameters of the lower end (an equal-tailed interval that is too short)",
         {FREE: "relation"},
     ),
+    "M100_third_moment_dropped": (
+        MERGE_FILE,
+        "    half = fsum(w * ((d - mean) / sd) ** 3 for d, w in points) / 2.0\n",
+        "    half = 0.0\n",
+        "the two points of a cell lie symmetrically about the mean, whatever the skewness",
+        {MERGE: "relation"},
+    ),
+    "M101_shares_of_the_two_points_swapped": (
+        MERGE_FILE,
+        "mass / (1.0 + z * z)))",
+        "mass * z * z / (1.0 + z * z)))",
+        "each of the two points carries the mass of the other one",
+        {MERGE: "relation"},
+    ),
+    "M102_cells_twice_as_long": (
+        MERGE_FILE,
+        "points[stop][0] - points[start][0] <= reach:",
+        "points[stop][0] - points[start][0] <= 2.0 * reach:",
+        "cells are longer than the width the error bound is stated for",
+        {MERGE: "relation"},
+    ),
+    "M103_width_in_units_of_the_variance": (
+        MERGE_FILE,
+        "        reach = width * sqrt(p_var)\n",
+        "        reach = width * p_var\n",
+        "cells far too short: accurate, but the number of components leaves its limit",
+        {MERGE: "relation"},
+    ),
+    "M104_written_bit_ignored_when_merging": (
+        MERGE_FILE,
+        "lines.setdefault((x0, x), []).append((m, w))",
+        "lines.setdefault((x, x), []).append((m, w))",
+        "components with different written bits are merged",
+        {MERGE: "relation"},
+    ),
+    "M105_bound_without_the_factor_two": (
+        MERGE_FILE,
+        "min(1.0, 2.0 * max(0, readings - 1) * merge_error(width))",
+        "min(1.0, max(0, readings - 1) * merge_error(width))",
+        "the bound forgets what conditioning on the readings costs",
+        {MERGE: "relation"},
+    ),
+    "M106_reference_reading_shows_the_bit": (
+        PLAN_FILE,
+        "centre = rho * m + (0.0 if is_ref else new)",
+        "centre = rho * m + new",
+        "the last reading of a plan sees the bit even when it reads the reference",
+        {PLAN: "relation"},
+    ),
+    "M107_inner_reading_is_free": (
+        PLAN_FILE,
+        "        parts = [cost]\n",
+        "        parts = [0.0]\n",
+        "only the last reading is paid for",
+        {PLAN: "relation"},
+    ),
+    "M108_planner_looks_one_step_short": (
+        PLAN_FILE,
+        "self._solve(post, after, horizon - 1).value)",
+        "self._loss(post))",
+        "after the first reading the planner stops, whatever the horizon",
+        {PLAN: "relation"},
+    ),
+    "M109_stops_too_early": (
+        PLAN_FILE,
+        "loss <= min(self._costs.values()):",
+        "loss <= 12.0 * min(self._costs.values()):",
+        "the shortcut stops although a reading could still pay for itself",
+        {PLAN: "relation"},
+    ),
+    "M110_policy_plans_past_the_end": (
+        PLAN_FILE,
+        "belief.bias_var, min(depth, remaining)).action",
+        "belief.bias_var, depth).action",
+        "the look-ahead rule counts on readings it no longer has",
+        {PLAN: "relation"},
+    ),
+    "M111_transition_after_the_reading_forgotten": (
+        PLAN_FILE,
+        "for new, chance in ((0, 1.0 - p01), (1, p01)) if x == 0 else ((0, p10), (1, 1.0 - p10)):",
+        "for new, chance in ((0, 1.0 - p01), (1, p01)) if x == 0 else ((0, p01), (1, 1.0 - p01)):",
+        "the last reading uses the 0->1 rate for both directions",
+        {PLAN: "relation"},
+    ),
 }
 # Rough wall time of one run of each suite in seconds (Linux, Python 3.13, measured 2026-11-30).
 # Only used to balance shards; a wrong figure costs balance, never coverage. A suite missing here
@@ -803,6 +891,8 @@ SUITE_COST = {
     ESS: 0.3,
     CLUSTER: 1.2,
     FREE: 0.8,
+    MERGE: 4.0,
+    PLAN: 10.0,
 }
 
 
