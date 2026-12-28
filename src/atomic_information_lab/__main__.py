@@ -102,7 +102,43 @@ def _build_parser() -> argparse.ArgumentParser:
     ahead.add_argument("--retention-weight", type=_finite_float, default=0.0)
     ahead.add_argument("--step", type=_finite_float, default=0.5, help="grid of the integral, in standard deviations")
     ahead.add_argument("--width", type=_finite_float, default=1.0, help="cell width of the belief")
-    for q in (hp, ahead):
+    fp = sub.add_parser(
+        "hybrid-fit",
+        help="switching linear-Gaussian hybrid: maximum-likelihood estimates of its parameters from recorded sessions, "
+        "with intervals (R44)",
+    )
+    fp.add_argument(
+        "--sessions",
+        required=True,
+        help='JSON file: a list of {"plan": ["fast", ...], "readings": [0.93, ...]}, one entry per session',
+    )
+    fp.add_argument("--likelihood", choices=("merged", "one-gaussian", "linear"), default="merged")
+    fp.add_argument(
+        "--prior-sd",
+        type=_finite_float,
+        help="take the values below as a guess with this standard deviation on the logarithmic scale (2: within a "
+        "factor of 7 with probability two thirds), not only as a starting point; advisable with few sessions",
+    )
+    fp.add_argument("--level", type=_finite_float, default=0.95, help="confidence level of the intervals")
+    fp.add_argument("--no-intervals", action="store_true", help="estimates only (intervals take most of the time)")
+    many = sub.add_parser(
+        "hybrid-sessions",
+        help="switching linear-Gaussian hybrid: how many sessions of a plan until its parameters are known to a target "
+        "relative error? (R44)",
+    )
+    many.add_argument("--plan", required=True, help="comma-separated action names of one session")
+    many.add_argument("--repeat", type=int, default=1, help="repeat the plan this many times (default 1)")
+    many.add_argument("--target", type=_finite_float, default=0.2, help="standard error of log(parameter)")
+    many.add_argument("--simulated", type=int, default=100, help="simulated sessions behind the information")
+    many.add_argument("--seed", type=int, default=0)
+    for q in (fp, many):
+        q.add_argument(
+            "--free",
+            default="k01,k10,prior_one,bias_prior_var,bias_drift_var",
+            help="comma-separated parameters to estimate, also bias_ar, noise:ACTION, backaction:ACTION; the values "
+            "below are the starting point for these and the truth for all others",
+        )
+    for q in (hp, ahead, fp, many):
         q.add_argument("--k01", type=_finite_float, default=0.07)
         q.add_argument("--k10", type=_finite_float, default=0.045)
         q.add_argument("--prior-one", type=_finite_float, default=0.5)
@@ -413,6 +449,73 @@ def _hybrid_plan(args) -> dict:
     }
 
 
+def _names(text: str) -> tuple[str, ...]:
+    return tuple(part.strip() for part in text.split(",") if part.strip())
+
+
+def _read_sessions(path: str) -> list:
+    with open(path, encoding="utf-8") as fh:
+        raw = json.load(fh)
+    if not isinstance(raw, list) or not all(isinstance(r, dict) and set(r) == {"plan", "readings"} for r in raw):
+        raise ValueError('--sessions must hold a JSON list of {"plan": [...], "readings": [...]}')
+    for r in raw:
+        if not isinstance(r["plan"], list) or not isinstance(r["readings"], list):
+            raise ValueError("plan and readings of a session must be JSON lists")
+    return [(tuple(r["plan"]), tuple(r["readings"])) for r in raw]
+
+
+def _hybrid_fit(args) -> dict:
+    from .hybrid_fit import fit_hybrid, likelihood_interval, wald_interval
+
+    sessions = _read_sessions(args.sessions)
+    options = {"likelihood": args.likelihood, "prior_sd": args.prior_sd}
+    fit = fit_hybrid(_hybrid_model(args), sessions, _names(args.free), **options)
+    out = {
+        "scope": fit.scope,
+        "likelihood": fit.likelihood,
+        "prior_sd": fit.prior_sd,
+        "sessions": fit.sessions,
+        "readings": fit.readings,
+        "converged": fit.converged,
+        "reason": fit.reason,
+        "log_likelihood": fit.log_likelihood,
+        "estimates": fit.values,
+        "std_errors_of_coordinates": dict(zip(fit.free, fit.std_errors, strict=True)),
+        "at_edge": list(fit.at_edge),
+        "intervals": None,
+    }
+    if not args.no_intervals and fit.likelihood != "linear" and fit.converged:
+        out["intervals"] = {}
+        for name in fit.free:
+            if fit.prior_sd is None:
+                i = likelihood_interval(fit, sessions, name, args.level)
+            else:  # a likelihood ratio says nothing about a posterior mode
+                i = wald_interval(fit, name, args.level)
+            ends = {"low": i.low, "high": i.high if math.isfinite(i.high) else None}
+            opens = {"low_open": i.low_open, "high_open": i.high_open}
+            out["intervals"][name] = {**ends, **opens, "level": i.level, "method": i.method}
+    return out
+
+
+def _hybrid_sessions(args) -> dict:
+    from .hybrid_fit import session_information, start_information
+
+    if args.repeat < 1:
+        raise ValueError("--repeat must be at least 1")
+    model, free, plan = _hybrid_model(args), _names(args.free), _names(args.plan) * args.repeat
+    known = session_information(model, plan, free, sessions=args.simulated, seed=args.seed)
+    ideal = {n: i for n, i in start_information(model).items() if n in free}
+    return {
+        "scope": known.scope,
+        "readings_per_session": len(plan),
+        "target_std_error": args.target,
+        "std_error_of_one_session": {n: known.std_error(n, 1) for n in free},
+        "sessions": {n: known.sessions_for(n, args.target) for n in free},
+        "fewest_possible": {n: math.ceil(1.0 / (i * args.target**2)) if i > 0.0 else None for n, i in ideal.items()},
+        "simulated_sessions": known.simulated,
+    }
+
+
 def _hybrid(args) -> dict:
     from .hybrid import (
         MAX_HYBRID_STEPS,
@@ -514,6 +617,10 @@ def main(argv: list[str] | None = None) -> int:
             out = _hybrid(args)
         elif args.command == "hybrid-plan":
             out = _hybrid_plan(args)
+        elif args.command == "hybrid-fit":
+            out = _hybrid_fit(args)
+        elif args.command == "hybrid-sessions":
+            out = _hybrid_sessions(args)
         else:
             pr = Problem(
                 (Hypothesis(args.k01, args.k10, args.bias_flip),),

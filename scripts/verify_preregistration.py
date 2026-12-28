@@ -719,6 +719,88 @@ def _c5_r42(proto_pre: str | None, results_text: str | None) -> dict:
     }
 
 
+R44_ROWS = {
+    "base_seed": ("base seed", int),
+    "bases": ("base settings", int),
+    "anchored": ("base settings with reference readings", int),
+    "levels": ("noise levels", _levels),
+    "readings": ("readings per session", int),
+    "train": ("sessions for an estimate", int),
+    "few": ("sessions for the short estimate", int),
+    "test": ("fresh sessions for the loss", int),
+    "posterior": ("fresh sessions for the posterior", int),
+    "score": ("sessions for the scores at the truth", int),
+    "judge_width": ("width of the judge", float),
+    "prior_sd": ("standard deviation of the prior", float),
+    "shift": ("shift of the wrong guess", float),
+    "design_digest": ("design digest", str),
+}
+R44_SIX_LEVELS = [0.35, 0.7, 1.4, 2.8, 5.6, 11.2]  # the digest covers the six levels of R40, of which three are run
+R44_ARMS = ["few", "guess", "linear", "merged", "one-gaussian", "three", "wrong-guess"]
+
+
+def r44_protocol_setting(text: str) -> dict:
+    """Seed, base settings, levels, session counts, the two guesses and the digest of the R44 protocol."""
+    return _setting_rows(text, R44_ROWS)
+
+
+def r44_results_setting(results: dict) -> dict:
+    """The R44 quantities as recorded, the digest recomputed, and what each cell ran."""
+    st, cells = results["setting"], results["cells"]
+    bases = st["bases"]
+    design = {"levels": R44_SIX_LEVELS, "bases": bases}
+    recomputed = hashlib.sha256(json.dumps(design, sort_keys=True, separators=(",", ":")).encode()).hexdigest()
+    counts = ("train", "few", "test", "posterior", "score")
+    drawn = {b["index"]: b for b in bases}
+    return {
+        "base_seed": st["base_seed"],
+        "bases": len(bases),
+        "anchored": sum(bool(b["anchored"]) for b in bases),
+        "levels": st["levels"],
+        "readings": st["readings"],
+        **{k: st["sessions"][k] for k in counts},
+        "judge_width": st["judge_width"],
+        "prior_sd": st["prior_sd"],
+        "shift": st["shift"],
+        "design_digest": st["design_digest"],
+        "recomputed_digest": recomputed,
+        "ran": sorted([c["base"], c["noise_factor"]] for c in cells),
+        "ran_sessions": sorted({tuple(c["sessions"][k] for k in (*counts, "readings")) for c in cells}),
+        "ran_arms": sorted({tuple(sorted(c["loss"])) for c in cells}),
+        "truth_is_the_base_setting": all(c["truth"] == {n: drawn[c["base"]][n] for n in st["free"]} for c in cells),
+        "free": st["free"],
+        "guess": st["guess"],
+        "test_levels": [st["level"], st["control_level"]],
+        "tolerance": results["control"]["tolerance"],
+        "dirty": results["provenance"]["dirty"],
+        "strata": sorted({b["stratum"] for b in bases}),
+        "forecasts": {hid: p["stated_probability"] for hid, p in sorted(results["predictions"].items())},
+    }
+
+
+def _c5_r44(proto_pre: str | None, results_text: str | None) -> dict:
+    want = r44_protocol_setting(proto_pre or "")
+    got = r44_results_setting(json.loads(results_text or "{}"))
+    counts = tuple(want[k] for k in ("train", "few", "test", "posterior", "score", "readings"))
+    return {
+        "pass": all(got[k] == v for k, v in want.items())
+        and got["recomputed_digest"] == want["design_digest"]
+        and got["ran"] == sorted([i, level] for i in range(want["bases"]) for level in want["levels"])
+        and got["ran_sessions"] == [counts]
+        and got["ran_arms"] == [tuple(sorted([*R44_ARMS, "nothing"]))]
+        and got["truth_is_the_base_setting"]
+        and got["free"] == ["k01", "k10", "prior_one", "bias_prior_var", "bias_drift_var"]
+        and list(got["guess"].values()) == [0.07, 0.045, 0.5, 0.25, 0.01]
+        and got["test_levels"] == [0.05, 0.01]
+        and got["tolerance"] == 0.01
+        and got["dirty"] is False
+        and got["strata"] == ["outside"]
+        and got["forecasts"] == _forecasts(proto_pre or "", [f"H{i}" for i in range(59, 69)]),
+        "protocol": want,
+        "results": got,
+    }
+
+
 def _c5_r39(proto_pre: str | None, results_text: str | None) -> dict:
     want = r39_protocol_setting(proto_pre or "")
     got = r39_results_setting(json.loads(results_text or "{}"))

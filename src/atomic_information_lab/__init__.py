@@ -26,6 +26,21 @@ from .hybrid import (
     particle_filter,
     simulate_session,
 )
+from .hybrid_fit import (
+    HYBRID_FIT_SCOPE,
+    HybridFit,
+    HybridInterval,
+    SessionInformation,
+    fit_hybrid,
+    hybrid_log_likelihood,
+    hybrid_parameters,
+    likelihood_interval,
+    likelihood_ratio,
+    session_information,
+    start_information,
+    wald_interval,
+    with_parameters,
+)
 from .hybrid_merge import MERGED_SCOPE, component_limit, error_bound, merge_error, merged_filter
 from .hybrid_plan import HYBRID_PLAN_SCOPE, HybridBelief, HybridPlanner
 from .identifiability import (
@@ -163,6 +178,19 @@ __all__ = [
     "HYBRID_PLAN_SCOPE",
     "HybridBelief",
     "HybridPlanner",
+    "HYBRID_FIT_SCOPE",
+    "HybridFit",
+    "HybridInterval",
+    "SessionInformation",
+    "fit_hybrid",
+    "hybrid_log_likelihood",
+    "hybrid_parameters",
+    "with_parameters",
+    "wald_interval",
+    "likelihood_ratio",
+    "likelihood_interval",
+    "session_information",
+    "start_information",
     "MeanRatio",
     "PairedDifference",
     "PredictiveCheck",

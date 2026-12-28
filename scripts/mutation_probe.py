@@ -73,6 +73,8 @@ MERGE_FILE = "atomic_information_lab/hybrid_merge.py"
 PLAN_FILE = "atomic_information_lab/hybrid_plan.py"
 MERGE = "tests/test_r42_merge.py"
 PLAN = "tests/test_r43_plan.py"
+FIT_FILE = "atomic_information_lab/hybrid_fit.py"
+FIT = "tests/test_r44_fit.py"
 
 # id: (file, old, new, what it breaks, {suite: expected verdict})
 MUTANTS = {
@@ -874,6 +876,104 @@ MUTANTS = {
         "a stuck run that is lower by rounding alone takes the flag from a converged one (N-95)",
         {PL: "relation"},
     ),
+    "M113_fit_swaps_the_rates": (
+        FIT_FILE,
+        "        for line, stay0, stay1 in ((zero, 1.0 - p01, p01), (one, p10, 1.0 - p10)):",
+        "        for line, stay0, stay1 in ((zero, 1.0 - p10, p10), (one, p01, 1.0 - p01)):",
+        "the likelihood of the fit uses each rate for the other direction",
+        {FIT: "relation"},
+    ),
+    "M114_fit_forgets_the_third_moment": (
+        FIT_FILE,
+        "                    half = 0.5 * third / (second * sd)",
+        "                    half = 0.0 * third / (second * sd)",
+        "merged points keep mean and variance but not their skewness",
+        {FIT: "relation"},
+    ),
+    "M115_one_gaussian_loses_the_spread": (
+        FIT_FILE,
+        "                var = sum(w * (p + (m - mean) ** 2) for w, m, p in weighted) / mass",
+        "                var = sum(w * p for w, m, p in weighted) / mass",
+        "the collapsed Gaussian ignores how far its parts lie apart",
+        {FIT: "relation"},
+    ),
+    "M116_linear_forgets_the_flips_of_ones": (
+        FIT_FILE,
+        "share * p10 * (1.0 - p10) + ",
+        "",
+        "the pseudo-likelihood takes a written one for certain to stay",
+        {FIT: "relation"},
+    ),
+    "M117_search_stops_on_a_slope": (
+        FIT_FILE,
+        "        if found is None:\n            search.converged",
+        "        if True:\n            search.converged",
+        "a search with a huge information matrix calls itself converged far from the top",
+        {FIT: "relation"},
+    ),
+    "M118_guess_pulls_in_value_only": (
+        FIT_FILE,
+        "                gradient[i] -= self.weight * (u[j] - self.centre[j])\n",
+        "",
+        "the gradient of a fit with a prior ignores the prior",
+        {FIT: "relation"},
+    ),
+    "M119_penalty_left_in_the_log_likelihood": (
+        FIT_FILE,
+        "        found.value + target.penalty(found.u),",
+        "        found.value,",
+        "the log-likelihood of a fit with a prior is reported with the penalty",
+        {FIT: "relation"},
+    ),
+    "M120_likelihood_ratio_without_the_two": (
+        FIT_FILE,
+        "    return 2.0 * (fit.log_likelihood - _maximise(",
+        "    return 1.0 * (fit.log_likelihood - _maximise(",
+        "the statistic is compared with a quantile it cannot reach often enough",
+        {FIT: "relation"},
+    ),
+    "M121_start_of_a_session_says_too_much": (
+        FIT_FILE,
+        '        "bias_prior_var": 0.5 if',
+        '        "bias_prior_var": 1.0 if',
+        "one squared Gaussian is counted as two",
+        {FIT: "relation"},
+    ),
+    "M122_information_of_all_sessions_for_one": (
+        FIT_FILE,
+        "    matrix = tuple(tuple(v / sessions for v in row) for row in info)",
+        "    matrix = tuple(tuple(v / 1.0 for v in row) for row in info)",
+        "the planner promises the precision of all simulated sessions from one",
+        {FIT: "relation"},
+    ),
+    "M123_updates_without_damping": (
+        FIT_FILE,
+        "        keep = 1.0 if seen >= 0.2 * predicted else 0.8 * predicted / (predicted - seen)",
+        "        keep = 1.0",
+        "a wrong curvature makes the corrected information indefinite",
+        {FIT: "relation"},
+    ),
+    "M124_faint_cells_divide_by_zero": (
+        FIT_FILE,
+        " or mass < _FAINT:",
+        ":",
+        "products of the smallest weights underflow and the likelihood of a poor model raises",
+        {FIT: "relation"},
+    ),
+    "M125_held_coordinate_never_tried_again": (
+        FIT_FILE,
+        "            points = [(guess[j], TOLERANCE)] if flat else []",
+        "            points = []",
+        "a parameter that jumped to its edge stays there",
+        {FIT: "relation"},
+    ),
+    "M126_interval_from_the_wrong_side": (
+        FIT_FILE,
+        'return _interval(name, level, u - z * error, u + z * error, "wald")',
+        'return _interval(name, level, u - z * error, u + error, "wald")',
+        "the upper end of the Wald interval lacks the quantile",
+        {FIT: "relation"},
+    ),
 }
 # Rough wall time of one run of each suite in seconds (Linux, Python 3.13, measured 2026-11-30).
 # Only used to balance shards; a wrong figure costs balance, never coverage. A suite missing here
@@ -900,6 +1000,7 @@ SUITE_COST = {
     FREE: 0.8,
     MERGE: 4.0,
     PLAN: 10.0,
+    FIT: 16.0,
 }
 
 

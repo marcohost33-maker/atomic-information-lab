@@ -9,7 +9,10 @@ from __future__ import annotations
 
 import os
 
-ALLOWED = ("the path of the discrete filter depends on the last bit",)  # not on Windows
+ALLOWED = (
+    "the path of the discrete filter depends on the last bit",  # not on Windows
+    "the registered run has not produced its results yet",  # R44, until its outcome is committed
+)
 
 
 def pytest_sessionfinish(session, exitstatus) -> None:
