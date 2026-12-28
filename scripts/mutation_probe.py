@@ -1041,7 +1041,7 @@ MUTANTS = {
     ),
     "M136_impossible_direction_counts": (
         CHECK_FILE,
-        "max(0.0, z) if own[name] == low else min(0.0, z) if own[name] == high else z",
+        "max(0.0, z) if own[name] == 0.0 else min(0.0, z) if own[name] == end else z",
         "z",
         "a parameter at the end of its range is found wrong in a direction it cannot go",
         {CHECK: "relation"},
@@ -1095,18 +1095,25 @@ MUTANTS = {
         "parameters are accused although the score tests do not reject",
         {CHECK: "relation"},
     ),
-    "M144_step_lost_in_rounding": (
+    "M144_other_rate_does_not_move": (
         CHECK_FILE,
-        "_SMALL, _WIDE = 1e-6, 0.2",
-        "_SMALL, _WIDE = 0.0, 0.2",
-        "next to zero the difference quotient of a variance is rounding, and the score tests differ between machines",
+        "bend * moved, d10 * share + k10 * bend * moved",
+        "bend * moved, d10 * share",
+        "the derivative of a flip probability forgets that both rates share the time, below a rate of 1e-3 only",
         {CHECK: "relation"},
     ),
-    "M145_error_of_the_wide_step_not_removed": (
+    "M145_zero_is_no_place_for_a_derivative": (
         CHECK_FILE,
-        "(4.0 * h - w) / 3.0",
-        "w",
-        "next to zero the slope in a rate is wrong by more than a hundredth",
+        "model = with_parameters(model, {name: _SPECK})",
+        "pass",
+        "at a rate of zero the bit that never flips has no weight, and its derivative is dropped with it",
+        {CHECK: "relation"},
+    ),
+    "M146_spread_of_the_offset_does_not_move": (
+        CHECK_FILE,
+        "2.0 * drho * p",
+        "drho * p",
+        "the derivative in bias_ar is wrong, so its score test is too",
         {CHECK: "relation"},
     ),
 }

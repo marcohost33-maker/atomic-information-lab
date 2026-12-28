@@ -188,23 +188,49 @@ def test_forecast_and_reported_figures():
         assert got["rejected"] == {k: sum(_says(c)[k] for c in rows) for k in got["rejected"]}
 
 
-@pytest.mark.parametrize(("base", "edge", "z", "p"), [(4, [], 1e-3, 1e-2), (3, ["bias_prior_var"], 1e-2, 5e-2)])
-def test_one_cell_is_recomputed_from_the_registered_streams(base, edge, z, p):
-    """The second cell is one of the 35 for which the registered module had used too small a step."""
-    cc = _load("hybrid_check_campaign")
+def _registered_check(monkeypatch):
+    """``hybrid_check.py`` as it was registered: it wrote the file and has been corrected since."""
+    path = f"{REGISTRATION}:src/atomic_information_lab/hybrid_check.py"
+    code = subprocess.run(["git", "-C", str(ROOT), "show", path], capture_output=True, check=True).stdout
+    name = "atomic_information_lab._registered_hybrid_check"
+    module = importlib.util.module_from_spec(importlib.util.spec_from_loader(name, loader=None))
+    monkeypatch.setitem(sys.modules, name, module)
+    exec(compile(code, path, "exec"), module.__dict__)
+    return module
+
+
+def _cell_again(check, cc, kind: str, base: int):
+    """The registered cell and the quick check of the same readings, drawn again from their streams."""
     r = _stored()
-    c = next(x for x in r["cells"] if x["kind"] == "returning" and x["base"] == base)
-    assert c["at_edge"] == edge
+    c = next(x for x in r["cells"] if x["kind"] == kind and x["base"] == base)
     st = cc.hc.cell_setting(r["setting"]["bases"][base], c["level"])
     model, plan = cc.hb.model_of(st), tuple(st["long_cycle"]) * 20
     ar = next(b["bias_ar"] for b in r["setting"]["bases"] if b["index"] == base)
-    lab = cc.hf.with_parameters(model, {"bias_ar": 0.97 * ar})
-    where = (base, c["level"], KINDS.index("returning"))
+    lab = cc.hf.with_parameters(model, {"bias_ar": (0.97 if kind == "returning" else 1.0) * ar})
+    where = (base, c["level"], KINDS.index(kind))
     data = [(plan, cc.simulate_session(lab, plan, cc.stream_seed(SEED, 1, *where, i)).readings) for i in range(24)]
-    again = cc.ck.check_hybrid(cc.fc.guess_of(model), data)
+    return c, check.check_hybrid(cc.fc.guess_of(model), data)
+
+
+@pytest.mark.parametrize(("base", "edge", "z", "p"), [(4, [], 1e-3, 1e-2), (3, ["bias_prior_var"], 1e-2, 5e-2)])
+def test_one_cell_is_recomputed_from_the_registered_streams(base, edge, z, p, monkeypatch):
+    """With the registered module. The second cell is one of the 35 in which its step was too small."""
+    c, again = _cell_again(_registered_check(monkeypatch), _load("hybrid_check_campaign"), "returning", base)
+    assert c["at_edge"] == edge
     assert again.p_value == pytest.approx(c["p_quick"], rel=p)
     assert {d.name: d.where for d in again.departures} == {n: m["where"] for n, m in c["measures"].items()}
     assert again.score_tests == pytest.approx(c["score_tests"], abs=z)
+
+
+def test_the_one_cell_the_corrected_slopes_change():
+    """The registered step for ``bias_ar`` was too large; every other measure is the same."""
+    cc = _load("hybrid_check_campaign")
+    c, again = _cell_again(cc.ck, cc, "returning", 1)
+    assert round(c["p_quick"], 3) == 0.061 and round(again.p_value, 3) == 0.032
+    assert again.largest.where == c["measures"]["assumption"]["where"] == "bias_ar"
+    assert "a returning offset (base setting 1, p = 0.032 instead of 0.061)" in _outcome()
+    for d in again.departures[:-1]:
+        assert d.nominal == pytest.approx(c["measures"][d.name]["nominal"], rel=1e-6)
 
 
 # ------------------------------------------------------------- what the texts say about the file
@@ -316,25 +342,9 @@ def test_suspects_post_hoc():
     assert "151 of the 153 cells in which it is not empty, with 174 names in all; of 113 errors" in findings
 
 
-def test_no_verdict_hangs_on_the_step_that_was_too_small():
-    """If every decision within 5 % of its limit went against the prediction, the same three would be confirmed."""
-    cells = _stored()["cells"]
-    ends = [c for c in cells if any(v < 1e-6 for n, v in c["values"].items() if n != "prior_one")]
-    right, wrong = _of(cells, "right"), _of(cells, *WRONG, *OUTSIDE)
-
-    def worst(c: dict) -> bool:
-        return not any(q <= 0.95 * min(m["nominal"] for m in c["measures"].values()) for q in c["simulated"])
-
-    def clear(c: dict) -> bool:
-        return 7 * min(m["nominal"] for m in c["measures"].values()) <= 0.95 * 0.05
-
-    level = _mean_interval(_bases(right, lambda c: sum(7 * q <= 1.05 * 0.05 for q in c["simulated"]) / 19))
-    gap = _mean_interval(_bases(wrong, lambda c: float(clear(c) - worst(c))))
-    assert len(ends) == 35 and sum(map(worst, right)) == 8 and level[2] <= 0.05 and gap[1] >= -0.05
-    said = (
-        f"8 of 192 for H69, an interval that ends at {level[2]:.3f} for H70 and one that begins at {gap[1]:.3f} for H73"
-    )
-    assert said in _outcome()
+def test_the_cells_in_which_the_step_was_too_small():
+    ends = [any(v < 1e-6 for n, v in c["values"].items() if n != "prior_one") for c in _stored()["cells"]]
+    assert sum(ends) == 35 and "In 35 of the 640 cells a variance was estimated at the lower end" in _outcome()
 
 
 def test_two_instruments_leave_one_ratio_of_back_actions():

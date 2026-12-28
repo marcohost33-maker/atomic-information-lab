@@ -52,9 +52,9 @@ Which assumption is wrong
 that explain the readings equally well. The back-action of an instrument multiplies both rates, so a common factor on
 the back-action of all instruments of a plan is the same as a factor on the rates: no reading of any plan can tell the
 two apart. With estimated rates only the *ratio* of two back-actions shows, and with two instruments in the plan both
-score tests have the same size and opposite signs; which one is larger is decided by the error of the difference
-quotients. ``HybridCheck.suspects`` therefore lists all assumptions that explain the readings about equally well (added
-after the registered run of R45, which had shown this).
+score tests have the same size and opposite signs; which one is larger is decided by rounding.
+``HybridCheck.suspects`` therefore lists all assumptions that explain the readings about equally well (added after the
+registered run of R45, which had shown this).
 
 What it does not say
 --------------------
@@ -69,7 +69,7 @@ from __future__ import annotations
 
 from collections.abc import Iterable, Sequence
 from dataclasses import dataclass
-from math import erfc, exp, expm1, fsum, isfinite, log1p, sqrt
+from math import erfc, exp, expm1, fsum, inf, isfinite, log1p, sqrt
 from operator import mul
 from statistics import NormalDist
 
@@ -77,7 +77,6 @@ from .hybrid import HybridModel, simulate_session
 from .hybrid_fit import (
     FREE,
     Sessions,
-    _increments,
     _maximise,
     _sessions,
     _Target,
@@ -98,9 +97,8 @@ MIN_REPLICATES, MAX_REPLICATES = 19, 9999
 Measure = tuple[float, int, str | None]  # value, of how many normal variables it is the largest, which one it is
 _STD = NormalDist()
 _TINY = 1e-300
-_SMALL, _WIDE = 1e-6, 0.2  # below the first value a step of a thousandth can be lost in rounding; the step used there
+_SPECK = 1e-100  # stands for zero where a derivative is taken
 _CLOSE = 3.841458820694124  # 95 % quantile of chi-squared with one degree of freedom
-_STEP = 1e-3  # of the difference quotients: in the logarithm, or in the value itself where that has an end
 
 
 @dataclass(frozen=True)
@@ -243,33 +241,82 @@ def _departures(plans: Sequence[Sequence[str]], scores: Sequence[Sequence[float]
     ]
 
 
-def _around(name: str, value: float) -> tuple[float, float]:
-    """Two values a little below and above ``value``, inside the range of the parameter."""
-    if name in ("bias_ar", "prior_one"):
-        return max(0.0, value - _STEP), min(1.0, value + _STEP)
-    return (value * (1.0 - _STEP), value * (1.0 + _STEP)) if value > 0.0 else (0.0, _STEP)
+def _flip_slopes(k01: float, k10: float, d01: float, d10: float) -> tuple[float, float, float, float]:
+    """``_step_probabilities`` and its derivative when the two rates move by ``d01`` and ``d10``."""
+    p01, p10 = _step_probabilities(k01, k10)
+    total, moved = k01 + k10, d01 + d10
+    if total < 1e-3:  # a series: the closed form would divide a rounding error by the rate
+        share, bend = 1.0 - total * (0.5 - total * (1.0 / 6.0 - total / 24.0)), -0.5 + total * (1.0 / 3.0 - total / 8.0)
+        return p01, p10, d01 * share + k01 * bend * moved, d10 * share + k10 * bend * moved
+    both, turn = exp(-total) * moved / total, -expm1(-total) * (d01 * k10 - k01 * d10) / (total * total)
+    return p01, p10, k01 * both + turn, k10 * both - turn
 
 
-def _slopes(model: HybridModel, sessions: Sessions, name: str) -> tuple[list[float], float, float]:
-    """Slope of ``log p(y_t | past)`` in one parameter for every reading, and the two values it was taken between.
+def _slopes(model: HybridModel, sessions: Sessions, name: str) -> list[float]:
+    """Derivative of ``log p(y_t | past)`` in one parameter, for every reading.
 
-    A search that ends at the lower end of a range leaves an estimate of 1e-11, and a thousandth of that can move the
-    scores by less than they are rounded. A step on any other scale than that of the value is no way out: a rate next to
-    zero can bend the likelihood on the scale of the rate itself, whatever the size of the change. So the step is a
-    fifth of the value there, and a second one of half the length removes the error of second order (Richardson).
+    The one-Gaussian filter of ``hybrid_fit.py`` with the derivative of every quantity carried along (forward
+    differentiation; a leading ``d`` marks it). A difference quotient will not do: an estimate at the lower end of its
+    range is 1e-11, and what a rate of that size or its back-action does to the likelihood is lost in rounding.
+    At a value of zero this is the derivative to the right, taken at ``_SPECK``, where nothing is divided by zero.
     """
-
-    def quotient(low: float, high: float) -> list[float]:
-        a, b = (_increments(with_parameters(model, {name: v}), sessions, "one-gaussian", 1.0) for v in (low, high))
-        return [(q - p) / (high - low) for p, q in zip(a, b, strict=True)]
-
     value = hybrid_parameters(model)[name]
-    if name in ("bias_ar", "prior_one") or not 0.0 < value < _SMALL:
-        low, high = _around(name, value)
-        return quotient(low, high), low, high
-    low, high = value * (1.0 - _WIDE), value * (1.0 + _WIDE)
-    wide, half = quotient(low, high), quotient(value * (1.0 - 0.5 * _WIDE), value * (1.0 + 0.5 * _WIDE))
-    return [(4.0 * h - w) / 3.0 for h, w in zip(half, wide, strict=True)], low, high
+    if value == 0.0:
+        model = with_parameters(model, {name: _SPECK})
+    kind, _, instrument = name.partition(":")
+    rho, drift = model.bias_ar, model.bias_drift_var
+    drho, ddrift = float(name == "bias_ar"), float(name == "bias_drift_var")
+    table = {}
+    for a in model.actions:
+        b, own = a.backaction, float(kind == "backaction" and a.name == instrument)
+        rates = model.k01 * own + b * (name == "k01"), model.k10 * own + b * (name == "k10")
+        flips = _flip_slopes(model.k01 * b, model.k10 * b, *rates)
+        table[a.name] = (*flips, a.noise_var, float(kind == "noise" and a.name == instrument), a.reads_reference)
+    one, done = model.prior_one, float(name == "prior_one")
+    zero = max(1.0 - one, _SPECK * done)
+    first = (0.0, model.bias_prior_var, 0.0, float(name == "bias_prior_var"))  # mean, variance and their derivatives
+    out: list[float] = []
+    for names, ys in sessions:
+        state = [(zero, -done, *first), (one, done, *first)]
+        for action, y in zip(names, ys, strict=True):
+            p01, p10, d01, d10, noise, dnoise, is_ref = table[action]
+            parts: tuple[list, list] = ([], [])
+            top = -inf
+            for x, (w, dw, m, p, dm, dp) in enumerate(state):
+                pred, dpred = rho * rho * p + drift, rho * (rho * dp + 2.0 * drho * p) + ddrift
+                s, ds = pred + noise, dpred + dnoise
+                gain, ahead, root = pred / s, rho * m, sqrt(s)
+                dgain, dahead = (dpred - gain * ds) / s, rho * dm + drho * m
+                stay = ((0, 1.0 - p01, -d01), (1, p01, d01)) if x == 0 else ((0, p10, d10), (1, 1.0 - p10, -d10))
+                for new, chance, dchance in stay:
+                    weight = w * chance / root
+                    if weight > 0.0:
+                        r = y - ahead - (0.0 if is_ref else new)
+                        e = -0.5 * r * r / s
+                        top = max(top, e)
+                        slope = (r * dahead - (e + 0.5) * ds) / s  # of the logarithm of the density
+                        dweight = (dw * chance + w * dchance) / root + weight * slope
+                        moments = ahead + gain * r, gain * noise, dahead * (1.0 - gain) + dgain * r
+                        parts[new].append((weight, dweight, e, *moments, dgain * noise + gain * dnoise))
+            masses = []
+            for part in parts:
+                scaled = [(w * f, dw * f, *rest) for w, dw, e, *rest in part for f in (exp(e - top),)]
+                masses.append((sum(c[0] for c in scaled), sum(c[1] for c in scaled), scaled))
+            total, dtotal = masses[0][0] + masses[1][0], masses[0][1] + masses[1][1]
+            out.append(dtotal / total)
+            state = []
+            for mass, dmass, scaled in masses:
+                if mass > 0.0:
+                    mean = sum(w * m for w, _dw, m, _p, _dm, _dp in scaled) / mass
+                    dmean = sum(dw * (m - mean) + w * dm for w, dw, m, _p, dm, _dp in scaled) / mass
+                    var = sum(w * (p + (m - mean) ** 2) for w, _dw, m, p, _dm, _dp in scaled) / mass
+                    dvar = 0.0
+                    for w, dw, m, p, dm, dp in scaled:
+                        dvar += dw * (p + (m - mean) ** 2 - var) + w * (dp + 2.0 * (m - mean) * dm)
+                    state.append((mass / total, (dmass - mass / total * dtotal) / total, mean, var, dmean, dvar / mass))
+                else:
+                    state.append((0.0, 0.0, 0.0, 0.0, 0.0, 0.0))
+    return out
 
 
 def _score_tests(model: HybridModel, sessions: Sessions, free: Sequence[str]) -> list[tuple[str, float]]:
@@ -293,16 +340,16 @@ def _score_tests(model: HybridModel, sessions: Sessions, free: Sequence[str]) ->
         return column, left if left > 1e-9 * size else 0.0
 
     for name in free:
-        column, size = rest(_slopes(model, sessions, name)[0])
+        column, size = rest(_slopes(model, sessions, name))
         if size > 0.0:
             basis.append([v / sqrt(size) for v in column])
     out = []
     for name in own:
         if name not in free:
-            column, low, high = _slopes(model, sessions, name)
-            column, size = rest(column)
+            column, size = rest(_slopes(model, sessions, name))
             z = fsum(column) / sqrt(size) if size > 0.0 else 0.0
-            out.append((name, max(0.0, z) if own[name] == low else min(0.0, z) if own[name] == high else z))
+            end = 1.0 if name in ("bias_ar", "prior_one") else inf
+            out.append((name, max(0.0, z) if own[name] == 0.0 else min(0.0, z) if own[name] == end else z))
     return out
 
 
@@ -310,9 +357,9 @@ def _measures(
     model: HybridModel, sessions: Sessions, free: Sequence[str]
 ) -> tuple[list[Measure], list[tuple[str, float]]]:
     """The measures in the order of ``DEPARTURES``, and the score tests behind the last one."""
-    tests = _score_tests(model, sessions, free)
-    name, z = max(tests, key=lambda t: abs(t[1]), default=(None, 0.0))
     first = _departures([p for p, _ys in sessions], [_normal_scores(model, p, ys) for p, ys in sessions])
+    tests = _score_tests(model, sessions, free)  # after the scores, which refuse readings the model cannot produce
+    name, z = max(tests, key=lambda t: abs(t[1]), default=(None, 0.0))
     return [*first, (abs(z), len(tests), name)], tests
 
 

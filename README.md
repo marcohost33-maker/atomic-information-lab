@@ -1104,7 +1104,7 @@ chain `r45`): 24 sessions of 100 readings, five estimated parameters, right labo
 * **No rejection is no proof.** The check misses 99 of 256 wrong assumptions of this size; they cost 0.21 nats per fresh session, twice what the estimation itself costs.
 
 **What follows for use.** Run `python -m atomic_information_lab hybrid-check --sessions FILE` before you quote an estimate. With fewer than some 200 readings the quick check rejects right models too often (21 of
-200 with 80 readings, exploratory); whether `--replicates 99` is right there has not been measured.
+200 with 80 readings, exploratory); the command then advises `--replicates 99`.
 
 ## How it is verified
 
@@ -1142,7 +1142,7 @@ chain `r45`): 24 sessions of 100 readings, five estimated parameters, right labo
   the only check that sees a consistent transcription error such as swapped
   rates.
 * **Reproducible mutation probe** (`scripts/mutation_probe.py`, four sharded CI jobs balanced by measured suite cost, `--shard K/N`):
-  145 mutants (model, planner, retention, identifiability, estimator, profile likelihood, the
+  146 mutants (model, planner, retention, identifiability, estimator, profile likelihood, the
   Gaussian line, the hybrid line with its merged filter and its planner, the session-paired statistics and the cluster-level tests; the
   count is pinned by a test) are applied to a copy of `src/`; each
   suite's verdict (`relation`, `guard`, `survives`, `hang`) is compared with the
@@ -1254,8 +1254,8 @@ chain `r45`): 24 sessions of 100 readings, five estimated parameters, right labo
   all paths of the bit and finite differences, the search on data sets with false maxima, the bounds per session in closed form; every verdict of the
   registered run from separate code committed before it, one cell recomputed with the public filter, altered results as negative controls. Mutants M113–M131.
 * **Checking the fit** (R45, `tests/test_r45_check.py`, `tests/test_r45_runner.py`, `tests/test_r45_results.py`): normal scores against the innovations of one
-  multivariate normal density, score tests against likelihood-ratio tests that estimate the parameter in question, the level where it is exact; every verdict of the
-  registered run from separate code committed before it, altered results as negative controls. Mutants M132–M145.
+  multivariate normal density, score tests against likelihood-ratio tests that estimate the parameter in question, their slopes against difference quotients in 120 digits, the level where it is exact; every verdict of the
+  registered run from separate code committed before it, altered results as negative controls. Mutants M132–M146.
 * **Restartable runs** (`scripts/run_journal.py`, `tests/test_run_journal.py`; for registered runs after
   R41, whose first attempt was lost to a restart of the machine): a run killed between units, inside the
   last line of its journal or after a worker's error ends with the result of the uninterrupted run, bit

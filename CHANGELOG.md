@@ -34,9 +34,10 @@ Changelog; versioning: SemVer.
   all confirmed. Findings N-101 to N-106 (FINDINGS section 20).
 - Added after the registered run: `HybridCheck.suspects`. The largest score test had named the wrong instrument in 20 of 22 cells with a wrong back-action, because with
   estimated rates only ratios of back-actions can be seen. No p-value changed.
-- Changed after the registered run: a wider step for the difference quotients of the score tests next to zero, checked against slopes in 60 digits. At a variance estimated as 1e-11 the step had been lost in rounding,
-  and the score tests differed by some thousandths between machines (35 of 640 cells). CI on Windows found it. No verdict of the quick check changed.
-- Tests: `tests/test_r45_check.py`, `test_r45_runner.py`, `test_r45_results.py`. Mutants M132-M145 (145 in total).
+- Changed after the registered run: the slopes behind the score tests are derivatives carried along in the filter, no longer difference quotients. Their step was too small next to zero (figures
+  differed between machines) and too large for `bias_ar` (score test off by up to 0.75). `quick` rejects 271 instead of 270 of the 448 wrong laboratories, and the same 4 of 192 right ones.
+- `hybrid-check` prints a note when the quick check is used on fewer than 200 readings.
+- Tests: `tests/test_r45_check.py`, `test_r45_runner.py`, `test_r45_results.py`. Mutants M132-M146 (146 in total).
 - CI: the four test jobs run in four processes. In one process the suite had outgrown the 20-minute limit on Windows.
 
 ### Added -- R44: estimating the hybrid model from its readings, pre-registered

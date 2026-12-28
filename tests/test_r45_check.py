@@ -16,7 +16,6 @@ from statistics import NormalDist
 import pytest
 from _hybrid_oracle import _cholesky
 
-from atomic_information_lab import hybrid_check
 from atomic_information_lab.__main__ import main
 from atomic_information_lab.hybrid import HybridModel, simulate_session
 from atomic_information_lab.hybrid_check import (
@@ -96,6 +95,8 @@ def test_scores_keep_their_size_far_out():
         assert predictive_scores(m, [(("fast",), (z * s,))])[0][0] == pytest.approx(z, rel=1e-9)
     with pytest.raises(ValueError, match="too far away"):
         predictive_scores(m, [(("fast",) * 2, (1e200, 0.0))])
+    with pytest.raises(ValueError, match="too far away"):
+        check_hybrid(m, [(("fast",) * 2, (1e200, 0.0))], ())
 
 
 # ------------------------------------------------------------------------------- measures and their combination
@@ -214,21 +215,22 @@ def test_a_common_factor_on_all_back_actions_is_a_factor_on_the_rates():
     assert abs(hybrid_log_likelihood(m, data) - want) > 0.01
 
 
-def test_with_two_instruments_nobody_can_say_whose_back_action_is_wrong(monkeypatch):
+def test_with_two_instruments_nobody_can_say_whose_back_action_is_wrong():
     m = HybridModel(k01=0.05, k10=0.08)
     data = draw(busier(m, {"precise": 6.0}), ("fast", "fast", "precise") * 30, 24, 22)
     c = check_hybrid(m, data)
     z = c.score_tests
     assert c.reject and abs(z["backaction:precise"]) > 4.0
-    assert z["backaction:fast"] == pytest.approx(-z["backaction:precise"], rel=1e-3)
+    assert z["backaction:fast"] == pytest.approx(-z["backaction:precise"], rel=1e-7)
     assert c.suspects == ("backaction:fast", "backaction:precise")
-    # what is left of a difference is the error of the difference quotients: four times as large at twice the step
-    gaps = []
-    for step in (4e-3, 8e-3):
-        monkeypatch.setattr(hybrid_check, "_STEP", step)
-        z = dict(_score_tests(with_parameters(m, c.values), data, FREE))
-        gaps.append(z["backaction:fast"] + z["backaction:precise"])
-    assert gaps[1] / gaps[0] == pytest.approx(4.0, rel=0.05)
+
+
+def test_a_back_action_no_reading_can_show_is_not_suspected():
+    """One instrument, both rates estimated: its back-action is a factor on the rates. Next to a rate of zero a
+    difference quotient of it is rounding, and the score test made of that rejected a right model with p = 4e-7."""
+    m = HybridModel(k01=1.4e-11, k10=1.4e-11, prior_one=0.4)
+    data = draw(replace(m, k01=0.0, k10=0.0), ("fast",) * 20, 24, 25)
+    assert dict(_score_tests(m, data, FREE))["backaction:fast"] == 0.0
 
 
 def test_suspects_are_all_parameters_that_explain_the_readings_about_equally_well():
@@ -248,7 +250,7 @@ def test_suspects_are_all_parameters_that_explain_the_readings_about_equally_wel
 
 
 def exact_slopes(model, name, sessions):
-    """Slopes of ``log p(y_t | past)`` in one parameter from the one-Gaussian filter in 60 digits, step 1e-20."""
+    """Slopes of ``log p(y_t | past)`` in one parameter: difference quotients of the filter in 120 digits."""
 
     def logs(value):
         par = {k: Decimal(v) for k, v in hybrid_parameters(model).items()} | {name: value}
@@ -262,7 +264,7 @@ def exact_slopes(model, name, sessions):
                     par["k10"] * par[f"backaction:{a}"],
                     par[f"noise:{a}"],
                 )
-                flips = (1 - (-k01 - k10).exp()) / (k01 + k10)
+                flips = (1 - (-k01 - k10).exp()) / (k01 + k10) if k01 + k10 else 1
                 move = ((1 - k01 * flips, k01 * flips), (k10 * flips, 1 - k10 * flips))
                 parts = ([], [])
                 for x, (w, m, v) in enumerate(state):
@@ -277,32 +279,38 @@ def exact_slopes(model, name, sessions):
                 state = []
                 for part in parts:
                     mass = sum(w for w, _m, _v in part)
-                    mean = sum(w * m for w, m, _v in part) / mass
-                    state.append((mass / total, mean, sum(w * (v + (m - mean) ** 2) for w, m, v in part) / mass))
+                    mean = sum(w * m for w, m, _v in part) / (mass or 1)
+                    var = sum(w * (v + (m - mean) ** 2) for w, m, v in part) / (mass or 1)
+                    state.append((mass / total, mean, var))
         return out
 
     with localcontext() as context:
-        context.prec = 60
+        context.prec = 120
         value = Decimal(hybrid_parameters(model)[name])
-        h = value * Decimal("1e-20")
-        return [float((b - a) / (2 * h)) for a, b in zip(logs(value - h), logs(value + h), strict=True)]
+        h = (value or 1) * Decimal("1e-60")
+        low, high = (h, 2 * h) if not value else (1 - 2 * h, 1 - h) if value == 1 else (value - h, value + h)
+        return [float((b - a) / (high - low)) for a, b in zip(logs(low), logs(high), strict=True)]
+
+
+PARAMETERS = tuple(hybrid_parameters(HybridModel()))
 
 
 @pytest.mark.parametrize("flips", [True, False])
-@pytest.mark.parametrize("value", [1.4e-11, 1e-8, 5e-7, 1e-3])
-@pytest.mark.parametrize("name", ["bias_prior_var", "bias_drift_var", "noise:fast", "k01", "k10", "backaction:fast"])
-def test_slopes_against_60_digits(name, value, flips):
-    """Also at the lower end of a range, where the search leaves an estimate at exp(-25) = 1.4e-11.
+@pytest.mark.parametrize("name", PARAMETERS)
+def test_slopes_against_120_digits(name, flips):
+    """Also at zero, at one, and at exp(-25) = 1.4e-11, where a search that runs to the lower end of a range stops.
 
-    With a step of a thousandth of that, rounding was up to a tenth of the slope. A fixed smallest step is wrong by
-    90 % for a rate, because one reading can have a slope of 1e10. What is left here, 0.2 % at most, is rounding.
+    There a difference quotient in double precision is off by up to a tenth, whatever the step.
     """
-    source = HybridModel() if flips else HybridModel(k01=0.0, k10=0.0, prior_one=0.0)
-    data = draw(source, CYCLE * 4, 3, 24)
-    m = with_parameters(HybridModel(), {name: value})
-    got, want = _slopes(m, data, name)[0], exact_slopes(m, name, data)
-    miss = fsum((a - b) ** 2 for a, b in zip(got, want, strict=True))
-    assert sqrt(miss / fsum(w * w for w in want)) < (5e-3 if value < 1e-6 else 1e-5)
+    fixed = {"k01": 0.0, "k10": 0.0, "prior_one": 0.0}  # the bit is zero and stays it
+    data = draw(HybridModel() if flips else HybridModel(**fixed), CYCLE * 4, 3, 24)
+    shares, low = name in ("bias_ar", "prior_one"), (1e-12,) if name.startswith("noise") else (0.0, 1.4e-11)
+    for value in (*low, 1e-8, *((0.5, 0.97, 1.0) if shares else (1e-3, 0.3, 30.0))):
+        for others in ({}, {"k01": 1.4e-11, "k10": 1.4e-11}, fixed):
+            m = with_parameters(HybridModel(), {**others, name: value})
+            got, want = _slopes(m, data, name), exact_slopes(m, name, data)
+            miss = sqrt(fsum((a - b) ** 2 for a, b in zip(got, want, strict=True)))
+            assert miss <= 1e-11 * sqrt(fsum(w * w for w in want)), (value, others)
 
 
 def test_the_level_is_exact_when_nothing_is_estimated():
@@ -455,6 +463,13 @@ def test_command_line(capsys, tmp_path):
     assert known["free"] == [] and known["p_value"] == check_hybrid(m, data, (), replicates=19, seed=4).p_value
     assert main(["hybrid-check", "--sessions", str(path), "--known", "--replicates", "0"]) == 0
     assert json.loads(capsys.readouterr().out)["p_value"] == check_hybrid(m, data, (), replicates=0).p_value
+    assert "note" not in out and "note" not in known  # 80 readings, but simulated
+    for extra, noted in (([], True), (["--known"], False)):
+        assert main(["hybrid-check", "--sessions", str(path), "--free", "k01", *extra]) == 0
+        assert ("note" in json.loads(capsys.readouterr().out)) is noted
+    path.write_text(json.dumps([{"plan": list(p), "readings": list(ys)} for p, ys in data] * 3), encoding="utf-8")
+    assert main(["hybrid-check", "--sessions", str(path), "--free", "k01"]) == 0
+    assert "note" not in json.loads(capsys.readouterr().out)  # 240 readings
     for bad in (["--free", " "], ["--replicates", "5"], ["--known", "--prior-sd", "1"], ["--level", "0"]):
         assert main([*argv, *bad]) == 2
         assert "error:" in capsys.readouterr().err

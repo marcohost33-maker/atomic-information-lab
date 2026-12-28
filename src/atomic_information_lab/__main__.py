@@ -133,7 +133,10 @@ def _build_parser() -> argparse.ArgumentParser:
     )
     ck.add_argument("--prior-sd", type=_finite_float, help="as in hybrid-fit")
     ck.add_argument(
-        "--replicates", type=int, default=0, help="simulated data sets (default 0: quick check without them)"
+        "--replicates",
+        type=int,
+        default=0,
+        help="simulated data sets (default 0: quick check without them); use 99 with fewer than 200 readings in all",
     )
     ck.add_argument("--level", type=_finite_float, default=0.05, help="level of the test")
     ck.add_argument("--seed", type=int, default=0)
@@ -524,6 +527,11 @@ def _hybrid_check(args) -> dict:
     check = check_hybrid(_hybrid_model(args), sessions, free, **options)
     out = {**dataclasses.asdict(check), "suspects": check.suspects}
     del out["simulated"]
+    if free and not args.replicates and sum(len(ys) for _, ys in sessions) < 200:
+        out["note"] = (
+            "with so few readings the quick check rejects right models too often "
+            "(21 of 200 with 80 readings at level 0.05); use --replicates 99"
+        )
     return out
 
 
