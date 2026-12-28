@@ -974,6 +974,34 @@ MUTANTS = {
         "the upper end of the Wald interval lacks the quantile",
         {FIT: "relation"},
     ),
+    "M127_search_from_the_guess_only": (
+        FIT_FILE,
+        "    return [ranked[0], *far[:1]]",
+        "    return [guess, *far[:1]]",
+        "a poor guess leads to a false maximum although the grid holds a better start",
+        {FIT: "relation"},
+    ),
+    "M128_no_second_start_far_away": (
+        FIT_FILE,
+        "    return [ranked[0], *far[:1]]",
+        "    return [ranked[0]]",
+        "the best grid point can lie beside a false maximum",
+        {FIT: "relation"},
+    ),
+    "M129_wrong_guess_pulls_the_rough_start": (
+        FIT_FILE,
+        '_aim, rough = climb("linear", _grid_starts(aim("linear", None), u)[0], None)',
+        '_aim, rough = climb("linear", _grid_starts(aim("linear", None), u)[0])',
+        "with a prior around a wrong guess every start leads to the same false maximum",
+        {FIT: "relation"},
+    ),
+    "M130_gives_up_at_a_blind_start": (
+        FIT_FILE,
+        "    for here in (u, *starts):",
+        "    for here in (u,):",
+        "poor starting values are mistaken for readings that say nothing",
+        {FIT: "guard"},
+    ),
 }
 # Rough wall time of one run of each suite in seconds (Linux, Python 3.13, measured 2026-11-30).
 # Only used to balance shards; a wrong figure costs balance, never coverage. A suite missing here
@@ -1000,7 +1028,7 @@ SUITE_COST = {
     FREE: 0.8,
     MERGE: 4.0,
     PLAN: 10.0,
-    FIT: 16.0,
+    FIT: 30.0,
 }
 
 

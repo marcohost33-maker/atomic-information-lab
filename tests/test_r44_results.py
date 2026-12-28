@@ -163,7 +163,9 @@ def _confirmed(r: dict) -> dict[str, bool]:
     ]
     held = [min(c["likelihood_ratio"].values()) for c in cells]  # negative: a search with one value held got higher
     flags = [c["fits"]["merged"]["converged"] for c in cells]
-    out["H59"] = enough(sum(t <= 0.1 and h >= -0.2 and f for t, h, f in zip(tops, held, flags, strict=True)))
+    prior = [c["found_with_prior"] for c in cells]
+    good = [t <= 0.1 and p <= 0.1 and h >= -0.2 and f for t, p, h, f in zip(tops, prior, held, flags, strict=True)]
+    out["H59"] = enough(sum(good))
     out["H60"] = enough(sum(c["lost_by_one_gaussian"] <= 0.25 for c in cells)) and enough(
         sum(b is not None and b <= 0.005 for b in (c["truth_scores"]["bias_square"] for c in cells))
     )

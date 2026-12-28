@@ -62,7 +62,7 @@ from atomic_information_lab.paired import (  # noqa: E402
 SCHEMA = "ail-hybrid-fit-v1"
 STATUS = "pre-registered; base settings never run before"
 BASE_SEED = 4420261228  # round 44, 2026-12-28; never used before this run
-PILOT_SEED = 900046  # exploration; draws other base settings
+PILOT_SEED = 900047  # exploration; draws other base settings
 RESULTS = ROOT / "docs" / "HYBRID_FIT_RESULTS.json"
 PROTOCOL = ROOT / "docs" / "HYBRID_FIT_PROTOCOL.md"
 
@@ -171,6 +171,13 @@ def _columns(target, u) -> list[list[float]]:
         up, down = (target.increments([*u[:j], u[j] + d, *u[j + 1 :]]) for d in (hf.STEP, -hf.STEP))
         out.append([(a - b) / (2.0 * hf.STEP) for a, b in zip(up, down, strict=True)])
     return out
+
+
+def found_with_prior(model, wrong, fit, train) -> float:
+    """Gain in nats when the search with a prior around a wrong guess is repeated from the truth."""
+    centre, pairs = _coordinates(wrong), hf._sessions(wrong, train)
+    target = hf._Target(wrong, pairs, FREE, "merged", hf.DEFAULT_FIT_WIDTH, centre, PRIOR_SD)
+    return hf._maximise(target, _coordinates(model), guess=centre).value - target.value(_coordinates(fit.model))
 
 
 def scores_at_the_truth(model, sessions) -> dict:
@@ -294,7 +301,8 @@ def _work(job) -> dict:
 
     signs = [1 if stream_seed(seed, STREAM["guess"], index, level, j) % 2 else -1 for j in range(DIMENSION)]
     train, test, score = draw("train", TRAIN), draw("test", TEST), draw("score", SCORE)
-    fits = fits_of(model, train, wrong_guess_of(model, signs))
+    wrong = wrong_guess_of(model, signs)
+    fits = fits_of(model, train, wrong)
     best = fits["merged"][0]
     truth = hf.hybrid_parameters(model)
     models = {name: fit.model for name, (fit, _s) in fits.items() if not name.startswith("from-")}
@@ -319,6 +327,7 @@ def _work(job) -> dict:
         "fits": {name: _describe_fit(fit, seconds) for name, (fit, seconds) in fits.items()},
         "log_likelihood_of_truth": hf.hybrid_log_likelihood(model, train),
         "lost_by_one_gaussian": best.log_likelihood - hf.hybrid_log_likelihood(fits["one-gaussian"][0].model, train),
+        "found_with_prior": found_with_prior(model, wrong, fits["wrong-guess"][0], train),
         "likelihood_ratio": {name: hf.likelihood_ratio(best, train, name, truth[name]) for name in FREE},
         "wald": {
             n: {"low": i.low, "high": None if i.high_open else i.high, "open": i.low_open} for n, i in wald.items()
@@ -438,10 +447,10 @@ def covered(cell: dict, name: str) -> bool:
 
 
 def _found_more(cell: dict) -> float:
-    """What other searches found beyond the estimates: two from other starting points, five with one value held."""
+    """What other searches found beyond the estimates: three from other starting points, five with one value held."""
     own = cell["fits"]["one-gaussian"]["log_likelihood"]
     elsewhere = max(cell["fits"][k]["log_likelihood"] for k in ("from-truth", "from-wrong-guess")) - own
-    return max(elsewhere, -0.5 * min(cell["likelihood_ratio"].values()))
+    return max(elsewhere, cell["found_with_prior"], -0.5 * min(cell["likelihood_ratio"].values()))
 
 
 def decide(cells: list[dict]) -> dict:

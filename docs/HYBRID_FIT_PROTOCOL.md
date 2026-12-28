@@ -1,7 +1,7 @@
 # R44 pre-registered campaign: estimating the hybrid model from its readings
 
-**Status:** second draft, not registered. No estimate has been made on the 64 base settings below. The first draft (`faccb1d`) was read by an
-independent reviewer of the same model family; what followed is listed under *Changes since the first draft*. The runner
+**Status:** third draft, not registered. No estimate has been made on the 64 base settings below. The first draft (`faccb1d`) was read by an
+independent reviewer of the same model family; the second one (`dfbf994`) was explored. What followed from both is listed in the two sections on changes. The runner
 `scripts/hybrid_fit_campaign.py` with its tests (`tests/test_r44_runner.py`) and this file are explored at the commit of this draft on pilot
 base settings; the stated probabilities and the section *What was seen before the registration* are completed after that, and only then
 is the run registered. The results file will be `docs/HYBRID_FIT_RESULTS.json`. Changes after the run go under *Deviations* below, never into the rules.
@@ -29,7 +29,7 @@ questions the module cannot answer by itself.
    logarithmic scale (`prior_sd` = 2, a factor of 7 either way within one standard deviation), is a standard remedy (for
    variances: Chung et al. 2013, doi:10.1007/s11336-013-9328-2). Whether it helps when the guess is wrong is the question. For a
    coordinate with a normal likelihood the answer is known: it helps as long as the guess is off by less than the square root of 2 times `prior_sd`,
-   here 2.8 or a factor of 17, and one standard deviation off leaves half of the gain of a perfect guess.
+   here 2.8 or a factor of 17, and one standard deviation off leaves at least half of the gain of a perfect guess.
 
 ## Model, estimates, scoring
 
@@ -186,7 +186,7 @@ met, whatever the reason.
 
 | ID | Prediction | Confirmed if | Stated probability |
 |---|---|---|---|
-| H59 | the search finds the top: no other search leads higher | in at least 95 % of the cells the search has converged, neither `from-truth` nor `from-wrong-guess` ends more than 0.1 nats above `one-gaussian`, and no likelihood-ratio statistic of `merged` at a true value is below -0.2 | 0.95 |
+| H59 | the search finds the top: no other search leads higher | in at least 95 % of the cells the search has converged, neither `from-truth` nor `from-wrong-guess` ends more than 0.1 nats above `one-gaussian`, no likelihood-ratio statistic of `merged` at a true value is below -0.2, and the search of `wrong-guess`, repeated from the truth, gains at most 0.1 nats | 0.95 |
 | H60 | the one-Gaussian likelihood is enough for 24 sessions, and up to 1000 its lasting bias costs no more than the statistical error | in at least 95 % of the cells its estimate loses at most 0.25 nats of the training log-likelihood (a tenth of `d/2`); in at least 95 % `D' I^-1 D` is known and at most 0.005 | 0.94 |
 | H61 | the linear likelihood is not enough: `linear` has the larger loss than `merged` | the sign test counts | 0.98 |
 | H62 | the loss of `merged` is `d / (2N)` | the interval of its mean, divided by `d / (2N)`, lies between 0.8 and 1.4 | 0.9 |
@@ -223,8 +223,8 @@ needed; six comparisons outside the family; the Brier score of the forecasts.
 Not seen: any estimate or likelihood on any of the 64 base settings above; they were printed (parameters and plans only) to write
 the table.
 
-Seen: R37 to R42 with all outcomes, and informal looks with earlier states of the module and the runner on pilot base settings (seeds 900044 and
-900045, 20 base settings each at the same three levels). They gave the arms, the rules and the limits their shape. The rules
+Seen: R37 to R42 with all outcomes, and pilot base settings with earlier states of the module and the runner (seeds 900044 to 900046, up to 20
+base settings each at the same three levels). They gave the arms, the rules, the limits and the starting points of the search their shape. The rules
 are therefore not blind to the pilot settings; they are blind to the registered ones.
 
 ## Changes since the first draft
@@ -244,6 +244,19 @@ All but the last follow from the review of `faccb1d`. An exploration of the firs
 7. "Not decided" no longer counts for a Kalman filter in H61. The five verdicts without a sign test are counted correctly (the draft said seven).
 8. New and without a prediction: sessions planned from the guess and from 8 sessions, over those needed.
 
+## Changes since the second draft
+
+The exploration of the second draft (`dfbf994`, 60 cells) showed a defect of the search, not of the design: in one cell `wrong-guess` ended on a
+false maximum 21 nats below the top (penalised log-likelihood) and called itself converged. H59 did not see it, because it looked at searches without a prior only. The
+starting points of `fit_hybrid` were then compared on pilot settings (seed 900044, 360 cases with starting values off by 2, 3 and 4 in every
+coordinate) and the choice was checked on others (seed 900045: no miss in 180 cases). It is better, not safe: with starting values off by a factor of 20 and
+without a prior 2 of 60 cases of the first seed still end below the best known maximum.
+
+1. `fit_hybrid` climbs `one-gaussian` from three starting points instead of two: the best point of a grid around the given values, the best grid point far
+   from it, and the optimum of `linear` without a prior. It no longer gives up when the readings say nothing at the given values but do elsewhere.
+2. H59 also repeats the search of `wrong-guess` from the truth.
+3. New pilot base settings (seed 900047) for the exploration. Every other rule is that of the second draft.
+
 ## Limits stated before the run
 
 * Estimates inside the assumed model from data of that model. A real tip with another kind of offset, or noise that is not
@@ -256,7 +269,7 @@ All but the last follow from the review of `faccb1d`. An exploration of the firs
 * 24 sessions of 100 readings. With more sessions the prior matters less and the bias of `one-gaussian` more. H60
   extrapolates that bias from the derivatives at the truth; no estimate from 1000 sessions is made.
 * Noise and back-action of the instruments count as known.
-* H59 can only find a higher top that one of seven other searches leads to.
+* H59 can only find a higher top that one of eight other searches leads to.
 * `linear` is judged as an estimator of all five parameters from the same guess. With better numerics or weights it might do better.
 
 ## Deviations

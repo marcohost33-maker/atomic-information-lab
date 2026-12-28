@@ -31,10 +31,15 @@ single long session. With few sessions the likelihood is more curved than the es
 swings around the maximum, so the matrix is corrected with the last steps and the changes of the gradient over them
 (BFGS updates; Nocedal & Wright 2006, ch. 6). Steps are cut to a length and halved until the likelihood rises.
 
-The likelihood of a switching model can have several maxima. The search therefore climbs ``"one-gaussian"`` twice, from
-the given values and from the optimum of ``"linear"``, and ``"merged"``, which costs several times as much, from the
-better of the two ends. In the exploration of R44 either start alone missed the best known maximum now and then, hardly
-ever both.
+The likelihood of a switching model can have several maxima; a common false one lets the bit jump back at once, so that
+it only explains single outliers. The search therefore climbs ``"one-gaussian"`` from three starting points, and
+``"merged"``, which costs several times as much, from the best of the three ends. The starting points are the best point
+of a coarse grid around the given values, the best grid point far away from that one, and the optimum of ``"linear"``,
+itself climbed from the best grid point of its own. This last one is always computed without a prior, because a wrong
+guess would pull it along. That a few cheap comparisons before the search do more than its refinement is known from
+mixture models (Biernacki, Celeux & Govaert 2003, doi:10.1016/S0167-9473(02)00163-9). No start is safe: in 240 pilot
+cases with every starting value off by a factor of 7, 20 or 55 the search ended below the best known maximum twice, both
+times at a factor of 20 and without a prior.
 
 A variance or a rate can have its maximum at zero, with positive probability even if the truth is positive (the
 "pile-up" of a small random-walk variance; Shephard & Harvey 1990, Stock & Watson 1998). In log coordinates the search
@@ -63,6 +68,7 @@ from __future__ import annotations
 
 from collections.abc import Iterable, Sequence
 from dataclasses import dataclass, field, replace
+from itertools import product
 from math import ceil, exp, expm1, fsum, inf, isfinite, log, log1p, pi, sqrt
 from statistics import NormalDist
 
@@ -101,6 +107,8 @@ _MAX_ITER = 100
 _MAX_MOVE = 4.0  # longest step of one iteration in any coordinate
 _EDGE = 25.0  # |coordinate| of the search domain: factors of e**-25 (1e-11) to e**25
 _NEAR = 0.5  # longest step whose change of the gradient still says something about the curvature at the maximum
+_GRID = {"k01": (-4.0, -2.0, 0.0, 2.0, 4.0), "k10": (-4.0, -2.0, 0.0, 2.0, 4.0), "bias_drift_var": (-2.0, 0.0, 2.0)}
+_FAR = 4.0  # distance in one coordinate from which a second starting point counts as another one
 _FAINT = 1e-250  # mass below which a cell keeps one point; products of smaller numbers underflow
 _NOTHING = 1e-12  # sum of squared scores that is rounding
 _LOG_2PI = log(2.0 * pi)
@@ -660,6 +668,16 @@ def _maximise(
         search.converged, search.reason = False, "iteration limit"
 
 
+def _grid_starts(target: _Target, guess: list[float]) -> list[list[float]]:
+    """The best point of a coarse grid around ``guess``, by value alone, and the best of those far away from it."""
+    axes = [[v + d for d in _GRID.get(n, (0.0,))] for n, v in zip(target.free, guess, strict=True)]
+    ends = list(zip(target.lower, target.upper, strict=True))
+    points = [[min(b, max(a, v)) for v, (a, b) in zip(p, ends, strict=True)] for p in product(*axes)]
+    ranked = sorted(points, key=target.value, reverse=True)
+    far = [p for p in ranked if max(abs(a - b) for a, b in zip(p, ranked[0], strict=True)) >= _FAR]
+    return [ranked[0], *far[:1]]
+
+
 def _edges(target: _Target, j: int) -> list[float]:
     """Coordinates where the parameter stops mattering: at zero, for a share also at one, for a rate also beyond."""
     if target.free[j].startswith(("noise:", "bias_")):
@@ -695,24 +713,32 @@ def fit_hybrid(
     for n, v in zip(names, u, strict=True):
         if not -_EDGE < v < (0.0 if n == "bias_ar" else _EDGE):
             raise ValueError(f"the starting value of {n!r} must lie inside its range, not at an edge")
-    if prior_sd is None:
-        _gradient, info = _Target(start, pairs, names, "one-gaussian", width).scores(u, range(len(u)))
-        for j, n in enumerate(names):
-            if info[j][j] < _NOTHING:
-                raise ValueError(f"the readings say nothing about {n!r} at the starting point")
 
-    def climb(stage: str, here: list[float]) -> tuple[_Target, _Search]:
-        aim = _Target(start, pairs, names, stage, width, u, prior_sd)
-        return aim, _maximise(aim, here, guess=u)
+    def aim(stage: str, sd: float | None) -> _Target:
+        return _Target(start, pairs, names, stage, width, u, sd)
 
-    target, found = climb("linear", u)
-    iterations = found.iterations
+    def climb(stage: str, here: list[float], sd: float | None = prior_sd) -> tuple[_Target, _Search]:
+        target = aim(stage, sd)
+        return target, _maximise(target, here, guess=u)
+
+    first = "linear" if kind == "linear" else "one-gaussian"
+    starts = _grid_starts(aim(first, prior_sd), u)
+    iterations = 0
     if kind != "linear":
+        _aim, rough = climb("linear", _grid_starts(aim("linear", None), u)[0], None)
+        iterations = rough.iterations
         # an edge of the pseudo-likelihood is no reason to begin the next search at one
-        second = [g if j in found.held else v for j, (g, v) in enumerate(zip(u, found.u, strict=True))]
-        ends = [climb("one-gaussian", u), climb("one-gaussian", second)]
-        iterations += sum(e.iterations for _target, e in ends)
-        target, found = max(ends, key=lambda end: end[1].value)
+        starts.append([g if j in rough.held else v for j, (g, v) in enumerate(zip(u, rough.u, strict=True))])
+    silent = list(range(len(u))) if prior_sd is None else []
+    for here in (u, *starts):  # a poor start can be blind to what the readings tell
+        if silent:
+            _gradient, info = aim("one-gaussian", None).scores(here, range(len(u)))
+            silent = [j for j in silent if info[j][j] < _NOTHING]
+    if silent:
+        raise ValueError(f"the readings say nothing about {names[silent[0]]!r} near the starting values")
+    ends = [climb(first, s) for s in starts]
+    iterations += sum(end.iterations for _target, end in ends)
+    target, found = max(ends, key=lambda end: end[1].value)
     if kind == "merged":
         target, found = climb("merged", found.u)
         iterations += found.iterations

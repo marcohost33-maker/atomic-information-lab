@@ -47,6 +47,10 @@ def test_seeds_and_base_settings_are_new():
     assert [hc.LEVELS[k] for k in fc.LEVELS] == [0.35, 1.4, 5.6]
 
 
+def _readings_of(model, plan, count: int) -> list:
+    return [fc.simulate_session(model, plan, fc.stream_seed(5, i)).readings for i in range(count)]
+
+
 def _frozen() -> str:
     text = PROTOCOL.read_text(encoding="utf-8")
     return text[: text.index("\n## Deviations")]
@@ -169,6 +173,7 @@ def _cell(base: int, level: int) -> dict:
             "bias_square_std_error": 2e-5,
             "score": [{"mean": 0.0, "std_error": 0.1}] * n,
         },
+        "found_with_prior": 0.0,
         "planned_at": {who: dict.fromkeys(truth, planned * f) for who, f in (("guess", 2.0), ("few", 1.0))},
         "judge_error": 1e-5,
     }
@@ -221,6 +226,7 @@ def _some(change, one_in):
         (_some(_fit("from-wrong-guess", log_likelihood=-99.8), 16), {"H59"}),
         (_some(_fit("merged", converged=False), 16), {"H59"}),
         (_some(lambda c: c["likelihood_ratio"].update(prior_one=-0.21), 16), {"H59"}),
+        (_some(lambda c: c.update(found_with_prior=0.11), 16), {"H59"}),
         (_some(lambda c: c.update(lost_by_one_gaussian=0.3), 16), {"H60"}),
         (_some(lambda c: c["truth_scores"].update(bias_square=0.006), 16), {"H60"}),
         (_some(lambda c: c["truth_scores"].update(bias_square=None), 16), {"H60"}),  # unknown is not small
@@ -312,6 +318,17 @@ def test_a_decision_does_not_change_the_cells():
 
 
 # ------------------------------------------------------------------------------- parts of a cell
+def test_a_search_stuck_beside_the_top_is_noticed():
+    model = hb.model_of(hc.cell_setting(hc.draw_bases(fc.PILOT_SEED)[1], 2))
+    train = [(("fast", "reference") * 5, simulate) for simulate in _readings_of(model, ("fast", "reference") * 5, 4)]
+    wrong = fc.wrong_guess_of(model, [1, -1, 1, 1, -1])
+    fit = hf.fit_hybrid(wrong, train, prior_sd=fc.PRIOR_SD)
+    assert abs(fc.found_with_prior(model, wrong, fit, train)) < 0.01
+    stuck = copy.copy(fit)
+    object.__setattr__(stuck, "model", wrong)
+    assert fc.found_with_prior(model, wrong, stuck, train) > 0.1
+
+
 def test_the_square_of_a_mean_is_estimated_without_the_noise():
     rng = random.Random(8)
     metric = [[2.0, 0.5], [0.5, 1.0]]

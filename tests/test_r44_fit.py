@@ -25,6 +25,7 @@ from atomic_information_lab.hybrid_fit import (
     _cells,
     _corrected,
     _from_coordinate,
+    _grid_starts,
     _maximise,
     _sessions,
     _Target,
@@ -453,6 +454,72 @@ def test_huge_scores_of_a_wrong_model_do_not_stop_the_search():
         ends.append(found.value)
     assert ends[0] == pytest.approx(ends[1], abs=20 * TOLERANCE)
     assert hybrid_log_likelihood(poor, data, likelihood="one-gaussian") < ends[0] - 1000.0
+
+
+FALSE_TOPS = {
+    # truth, bias_ar, factor of the noise, cycle, signs and size of the error of the starting values, prior_sd,
+    # seed; each case needs the start it is named after, the other two end at least 1.5 nats lower
+    "near": (
+        (0.03831, 0.1616, 0.3873, 2.271, 0.02882),
+        (1.0, 0.35, ("fast", "precise", "fast", "precise", "fast")),
+        ((1, 1, -1, 1, 1), 4.0, 2.0),
+        (900044, 1, 9, 0),
+    ),
+    "far": (
+        (0.07255, 0.006912, 0.6848, 0.9218, 0.2169),
+        (0.8104, 5.6, ("fast", "fast", "fast", "fast", "fast")),
+        ((1, 1, 1, -1, 1), 3.0, None),
+        (900044, 1, 5, 4),
+    ),
+    "linear": (
+        (0.09493, 0.008666, 0.4103, 0.5711, 0.2197),
+        (0.8355, 5.6, ("fast", "precise", "fast", "fast", "precise")),
+        ((1, -1, 1, 1, 1), 3.0, None),
+        (900044, 1, 11, 4),
+    ),
+    "linear, wrong prior": (
+        (0.01818, 0.2251, 0.6506, 0.1782, 0.1808),
+        (0.992, 0.35, ("precise", "precise", "precise", "fast", "fast")),
+        ((1, -1, -1, 1, 1), 4.0, 2.0),
+        (900044, 1, 15, 0),
+    ),
+}
+
+
+@pytest.mark.parametrize("name", FALSE_TOPS)
+def test_a_false_top_does_not_stop_the_search(name):
+    """Found while exploring: from a wrong guess the search converged on a false maximum, 20 nats and more too low."""
+    values, (ar, noise, cycle), (signs, shift, prior_sd), seed = FALSE_TOPS[name]
+    actions = tuple(replace(a, noise_var=noise * a.noise_var) for a in HybridModel().actions)
+    truth = replace(with_parameters(HybridModel(), dict(zip(FREE, values, strict=True))), bias_ar=ar, actions=actions)
+    data = [(cycle * 20, simulate_session(truth, cycle * 20, stream_seed(*seed, i)).readings) for i in range(24)]
+    top = [_to_coordinate(n, v) for n, v in zip(FREE, values, strict=True)]
+    begin = {n: _from_coordinate(n, u + s * shift) for n, u, s in zip(FREE, top, signs, strict=True)}
+    start = with_parameters(truth, begin)
+    centre = [_to_coordinate(n, begin[n]) for n in FREE]
+    target = _Target(start, _sessions(start, data), FREE, "one-gaussian", 1.0, centre, prior_sd)
+    f = fit_hybrid(start, data, likelihood="one-gaussian", prior_sd=prior_sd)
+    found = f.log_likelihood - target.penalty([_to_coordinate(n, f.values[n]) for n in FREE])
+    assert f.converged and found > _maximise(target, top, guess=centre).value - 0.05
+
+
+def test_the_grid_of_starting_points():
+    """The best point of the grid by value, the best one far from it, inside the range, and no grid for the rest."""
+    data = draw_sessions(HybridModel(), CYCLE, 1, 3)
+    target = _Target(HybridModel(), _sessions(HybridModel(), data), FREE, "one-gaussian", 1.0)
+    target.value = lambda u: -2.0 * abs(u[0] - 3.5) - abs(u[1] + 24.5) - abs(u[2] - 9.0) - 3.0 * abs(u[4] - 1.5)
+    starts = _grid_starts(target, [0.0, -23.0, 0.0, 0.0, 0.0])  # the range ends at -25
+    assert starts == [[4.0, -25.0, 0.0, 0.0, 2.0], [4.0, -21.0, 0.0, 0.0, 2.0]]
+    target = _Target(HybridModel(), _sessions(HybridModel(), data), FREE[2:4], "one-gaussian", 1.0)
+    assert _grid_starts(target, [0.5, 0.2]) == [[0.5, 0.2]]
+
+
+def test_starting_values_from_which_nothing_can_be_seen_are_no_reason_to_give_up():
+    """At rates of thousands the first bit is forgotten before the first reading; the readings still tell its share."""
+    truth = HybridModel(k01=0.05, k10=0.05, prior_one=0.8)
+    data = draw_sessions(truth, ("precise", "fast"), 200, 21)
+    f = fit_hybrid(replace(truth, k01=30.0, k10=30.0), data, ("k01", "k10", "prior_one"), likelihood="one-gaussian")
+    assert f.converged and 0.6 < f.values["prior_one"] < 0.95
 
 
 def test_the_search_does_not_call_itself_converged_on_a_slope():
