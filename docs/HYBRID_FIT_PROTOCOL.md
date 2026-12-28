@@ -1,7 +1,8 @@
 # R44 pre-registered campaign: estimating the hybrid model from its readings
 
-**Status:** draft, not registered. No estimate has been made on the 64 base settings below. The runner
-`scripts/hybrid_fit_campaign.py` with its tests (`tests/test_r44_runner.py`) and this file are explored at the commit of the draft on pilot
+**Status:** second draft, not registered. No estimate has been made on the 64 base settings below. The first draft (`faccb1d`) was read by an
+independent reviewer of the same model family; what followed is listed under *Changes since the first draft*. The runner
+`scripts/hybrid_fit_campaign.py` with its tests (`tests/test_r44_runner.py`) and this file are explored at the commit of this draft on pilot
 base settings; the stated probabilities and the section *What was seen before the registration* are completed after that, and only then
 is the run registered. The results file will be `docs/HYBRID_FIT_RESULTS.json`. Changes after the run go under *Deviations* below, never into the rules.
 
@@ -20,19 +21,22 @@ questions the module cannot answer by itself.
    loses `d / (2N)` nats per session against the truth, whatever the plan. And its standard errors can be computed *before* any
    measurement (`session_information`). With 24 sessions and variances that can be estimated as zero,
    neither is a matter of course. The second rule speaks for the two rates and the drift only: about `prior_one` 24 sessions cannot give a
-   standard error below 0.41, about `bias_prior_var` none below 0.29 (`start_information`).
+   standard error below 0.41, about `bias_prior_var` none below 0.29 (`start_information`). And it presupposes that the parameters assumed for
+   planning are right, which nobody knows before the first session; how far a plan made from a guess is off is reported.
 3. **Do the intervals cover?** For the same reason.
 4. **What is a guess worth?** The share of ones and the variance of the first offset show themselves once per session. Maximum
    likelihood then often puts them at the edge of their range. A wide normal prior around the guess, on the
    logarithmic scale (`prior_sd` = 2, a factor of 7 either way within one standard deviation), is a standard remedy (for
-   variances: Chung et al. 2013, doi:10.1007/s11336-013-9328-2). Whether it helps when the guess is wrong is the question.
+   variances: Chung et al. 2013, doi:10.1007/s11336-013-9328-2). Whether it helps when the guess is wrong is the question. For a
+   coordinate with a normal likelihood the answer is known: it helps as long as the guess is off by less than the square root of 2 times `prior_sd`,
+   here 2.8 or a factor of 17, and one standard deviation off leaves half of the gain of a perfect guess.
 
 ## Model, estimates, scoring
 
 Model and plans are those of R40 to R42. Free are `k01`, `k10`, `prior_one`, `bias_prior_var`, `bias_drift_var`; noise, back-action and
 `bias_ar` are known. A **cell** is a base setting at a noise level. In each cell all of the following are estimated from the same
-24 sessions of 100 readings, starting from the same guess: the default model (0.07, 0.045, 0.5, 0.25, 0.01),
-which is the centre of the box the base settings are drawn from.
+24 sessions of 100 readings. The **guess** is the default model (0.07, 0.045, 0.5, 0.25, 0.01), which is the
+centre of the box the base settings are drawn from. It is the starting point of every arm but `wrong-guess`.
 
 | arm | likelihood | what is special |
 |---|---|---|
@@ -42,7 +46,7 @@ which is the centre of the box the base settings are drawn from.
 | `few` | exact | the first 8 sessions only |
 | `three` | exact | `prior_one` and `bias_prior_var` stay at the guess |
 | `guess` | exact | prior around the guess, standard deviation 2 |
-| `wrong-guess` | exact | the same around a guess in which every coordinate is off by 1.5 (a factor of 4.5), signs at random |
+| `wrong-guess` | exact | the same around a guess that is off the truth by 2 (a factor of 7.4, one standard deviation of the prior) in *every* coordinate, signs at random |
 | `nothing` | | the guess itself, no estimate |
 
 `from-truth` and `from-wrong-guess` repeat `one-gaussian` from two other starting points, to see whether the search found the top.
@@ -54,8 +58,12 @@ sessions; this is what the estimate adds to the expected Brier score. The same i
 
 The **lasting bias** of `one-gaussian` is what no number of sessions removes. With `I` the information of one session and
 `D` the expected difference of the two gradients at the truth, its estimate tends to a point `D' I^-1 D / 2` nats per session
-from the truth. `D' I^-1 D` is estimated without bias as the product of two independent halves of 200 sessions
-simulated at the truth. The bias overtakes the statistical error at `N = d / (D' I^-1 D)` sessions.
+from the truth. `D' I^-1 D` is estimated without bias as the mean of `g_i' I^-1 g_j` over all pairs of different sessions among
+200 simulated at the truth, with a jackknife standard error. The bias costs as much as the statistical error at `N = d / (D' I^-1 D)`
+sessions. The estimate of a single cell is noisy, so no statement rests on the largest one.
+
+**Planned standard errors** come from the scores of the same 200 sessions at the truth, that is, from no session an estimate has
+seen. What a planner computes who believes the guess, or the estimate of `few`, is reported next to them (50 simulated sessions each).
 
 ## Design: 64 base settings, three noise levels
 
@@ -143,9 +151,10 @@ Base setting `i` is drawn as in R41 and R42 from another seed; none of them occu
 | fresh sessions for the loss | 100 |
 | fresh sessions for the posterior | 30 |
 | sessions for the scores at the truth | 200 |
+| simulated sessions behind a plan | 50 |
 | width of the judge | 0.5 |
 | standard deviation of the prior | 2 |
-| shift of the wrong guess | 1.5 |
+| shift of the wrong guess | 2 |
 | design digest | 2b57aa8a9bdcfc4c80c37ba8652f28ed45aa49d6f007430e14f362ff361a591d |
 
 The digest is the SHA-256 of the six levels and the drawn base settings as `scripts/hybrid_contest.py` records them. Every random
@@ -159,8 +168,8 @@ The control **passes** if both hold; otherwise every verdict is **VOID**:
 
 1. In every cell, for one more session, the log-likelihood that judges the estimates differs from the one of a point-mass filter on a grid
    (`tests/_hybrid_grid.py`, which shares no code and no idea with it) by at most 0.01 nats, at the truth and at the
-   `merged` estimate. For an estimate with a variance below 0.001 the grid would take minutes; there the
-   likelihood of width 0.0625 takes its place, which is a weaker check.
+   `merged` estimate. For a model, true or estimated, with a variance of at most 0.001 the grid would take minutes; there the
+   likelihood of width 0.0625 takes its place, which is a weaker check. That concerns the truth of 12 of the 64 base settings.
 2. At the truth the scores have mean zero: none of 15 two-sided z-tests (five parameters, three levels, pooled over the base
    settings, 200 sessions each) is rejected by Holm at family-wise level 0.01. This checks that simulator, likelihood
    and differentiation belong to the same model.
@@ -170,16 +179,18 @@ The control **passes** if both hold; otherwise every verdict is **VOID**:
 Figures of a base setting are means over its three levels. The five sign tests (exact, two-sided, one value per base setting) form one
 Holm family at level 0.05. A sign test **counts** if Holm rejects it, the majority has the stated sign, and at least
 8 base settings have a non-zero value. For a test that does not count, *decided against* (Holm rejects, the other sign) and *not
-decided* are told apart. **Intervals** are 95 % normal intervals for the mean over the base settings. They are not part of a family:
-seven verdicts with a chance of error each, not one. REFUTED means that the rule is not met, whatever the reason.
+decided* are told apart. **Intervals** are 95 % normal intervals for the mean over the base settings and need
+at least 30 of them. The five verdicts
+without a sign test (H59, H60, H62 to H64) are not part of a family; each has a chance of error of its own. REFUTED means that the rule is not
+met, whatever the reason.
 
 | ID | Prediction | Confirmed if | Stated probability |
 |---|---|---|---|
-| H59 | the search finds the top: neither the truth nor a wrong guess as starting point leads higher than the guess | the find is at most 0.1 nats and the search has converged in at least 95 % of the cells | 0.95 |
-| H60 | the one-Gaussian likelihood is enough: its estimate is as good as the best one up to a tenth of the statistical error, and stays so for 1000 sessions | in at least 95 % of the cells it loses at most 0.25 nats of the training log-likelihood; in at least 95 % `D' I^-1 D` is at most 0.005 | 0.94 |
+| H59 | the search finds the top: no other search leads higher | in at least 95 % of the cells the search has converged, neither `from-truth` nor `from-wrong-guess` ends more than 0.1 nats above `one-gaussian`, and no likelihood-ratio statistic of `merged` at a true value is below -0.2 | 0.95 |
+| H60 | the one-Gaussian likelihood is enough for 24 sessions, and up to 1000 its lasting bias costs no more than the statistical error | in at least 95 % of the cells its estimate loses at most 0.25 nats of the training log-likelihood (a tenth of `d/2`); in at least 95 % `D' I^-1 D` is known and at most 0.005 | 0.94 |
 | H61 | the linear likelihood is not enough: `linear` has the larger loss than `merged` | the sign test counts | 0.98 |
 | H62 | the loss of `merged` is `d / (2N)` | the interval of its mean, divided by `d / (2N)`, lies between 0.8 and 1.4 | 0.9 |
-| H63 | the planned standard errors occur, where they are at most 0.3 | the interval of the mean square of (estimate - truth) / planned standard error lies between 0.8 and 1.5 | 0.85 |
+| H63 | the planned standard errors of `k01`, `k10` and `bias_drift_var` occur, where they are at most 0.3 | the interval of the mean square of (estimate - truth) / planned standard error lies between 0.8 and 1.5 | 0.85 |
 | H64 | likelihood-ratio intervals at 95 % cover | the interval of the coverage, mean over the five parameters, lies between 0.92 and 0.985 | 0.78 |
 | H65 | a guess used as a prior lowers the loss: `merged` has the larger loss than `guess` | the sign test counts | 0.97 |
 | H66 | and the error of the written bit | the sign test counts | 0.95 |
@@ -188,21 +199,24 @@ seven verdicts with a chance of error each, not one. REFUTED means that the rule
 
 What the outcomes would mean, written before the run. "Not decided" never counts as evidence for the opposite.
 
-* H59 not confirmed: every estimate below is one of a local search that misses the top, and the README asks for several starting points.
-* H60 confirmed: the assumption of the roadmap is withdrawn, an estimate does not need the exact likelihood; whoever has a filter with one
-  Gaussian per bit can estimate with it. `merged` stays the default because its last stage, started from the optimum of `one-gaussian`,
-  costs little. Not confirmed: estimates of `one-gaussian` serve as starting points only.
-* H61 not decided: a Kalman filter does for estimating, and the README says so. Confirmed: `linear` serves as a starting point only.
-* H62 and H63 confirmed: "sessions needed" can be read off `session_information` and `d / (2N)`. Not confirmed: the README gives the factor
-  found, with the number of sessions it was found at.
+* H59 not confirmed: too many estimates below are those of a search that misses the top, and the README asks for several starting points.
+* H60 confirmed: the assumption of the roadmap is withdrawn for a few dozen sessions; whoever has a filter with one Gaussian per bit can
+  estimate with it. At 1000 sessions its bias may reach the size of the statistical error, and intervals from it would then cover less than they
+  say; for hundreds of sessions the exact likelihood is recommended. `merged` stays the default because its last stage, started from the optimum
+  of `one-gaussian`, costs little. Not confirmed: estimates of `one-gaussian` serve as starting points only.
+* H61 confirmed: `linear` serves as a starting point only. Decided against: a Kalman filter does for estimating. Not decided: nothing is said.
+* H62 and H63 confirmed: the loss to expect is `d / (2N)`, and the sessions needed can be read off `session_information` *if the parameters
+  assumed for planning are right*. Not confirmed: the README gives the factor found, with the number of sessions it was found at.
 * H64 not confirmed: the README gives the coverage found.
-* H65 to H67 confirmed: with a few dozen sessions the README recommends `prior_sd` = 2 whenever there is any idea of the order of
-  magnitude. If H67 fails: only for guesses that are not off by a factor of 4.5 in every parameter.
-* H68 decided against: with few sessions, do not estimate the start at all.
+* H65 to H67 confirmed, and the mean loss of both arms with a prior below that of `merged`: with a few dozen sessions the README recommends
+  `prior_sd` = 2 whenever the order of magnitude is known. A majority of base settings is not all of them; how many got worse stands next to it. If
+  H67 fails: only for guesses that are better than a factor of 7 in every parameter.
+* H68 decided against: with few sessions, do not estimate the start at all. Not decided: nothing is said.
 
 Reported without a prediction: every figure of every cell; mean and median loss, both errors and run time per arm; loss in units
 of `d / (2N)` per level and for `few`; how often a parameter ends at an edge; coverage per parameter, also of Wald intervals; sessions needed for a
-standard error of 20 % per parameter; the lasting bias of `one-gaussian`; six comparisons outside the family; the Brier score of the forecasts.
+standard error of 20 % per parameter; the lasting bias of `one-gaussian`; sessions planned from the guess and from the estimate of `few` over those
+needed; six comparisons outside the family; the Brier score of the forecasts.
 
 ## What was seen before the registration, and what was not
 
@@ -213,16 +227,36 @@ Seen: R37 to R42 with all outcomes, and informal looks with earlier states of th
 900045, 20 base settings each at the same three levels). They gave the arms, the rules and the limits their shape. The rules
 are therefore not blind to the pilot settings; they are blind to the registered ones.
 
+## Changes since the first draft
+
+All but the last follow from the review of `faccb1d`. An exploration of the first draft was stopped unread.
+
+1. H60: the prediction promised a tenth of the statistical error for 1000 sessions, the rule admitted all of it. The rule is unchanged, the
+   prediction now says what it tests. An unknown bias counts as a miss.
+2. The lasting bias is the mean over all pairs of sessions instead of the product of two halves, and has a standard error. The largest value, which was
+   mostly noise, is no longer reported.
+3. The wrong guess is off the *truth* by a fixed amount in every parameter. Before it was shifted from the centre of the box, and by chance often nearer to
+   the truth than the ordinary guess.
+4. H63 is restricted to the three parameters it speaks about.
+5. The control no longer divides the scores by an information estimated from the same sessions; that shifted the test statistic and raised the
+   chance of a false alarm from 1 % to about 2 %.
+6. H59 also uses the five searches with one value held, the only independent check of the last stage of `merged`.
+7. "Not decided" no longer counts for a Kalman filter in H61. The five verdicts without a sign test are counted correctly (the draft said seven).
+8. New and without a prediction: sessions planned from the guess and from 8 sessions, over those needed.
+
 ## Limits stated before the run
 
 * Estimates inside the assumed model from data of that model. A real tip with another kind of offset, or noise that is not
   Gaussian, is a different question; nothing here is a statement about an instrument.
 * The guess is the centre of the box from which the truth is drawn. That favours the prior in H65 and H66 by construction; `wrong-guess` in H67 is the
-  counterweight, with one size of error and signs at random.
+  counterweight, with one size of error and signs at random. A guess that is off by more than a factor of 17 is expected to do harm; that is not tested.
+* H63 uses errors planned at the truth. In the pilot settings, plans made from the guess instead asked for between a seventh and 38 times the
+  sessions needed (found by the reviewer, one noise level).
+* The coverage in H64 is a mean over five parameters, in which opposite errors can cancel; the coverage of each is reported.
 * 24 sessions of 100 readings. With more sessions the prior matters less and the bias of `one-gaussian` more. H60
   extrapolates that bias from the derivatives at the truth; no estimate from 1000 sessions is made.
 * Noise and back-action of the instruments count as known.
-* H59 can only find a higher top that two other starting points lead to.
+* H59 can only find a higher top that one of seven other searches leads to.
 * `linear` is judged as an estimator of all five parameters from the same guess. With better numerics or weights it might do better.
 
 ## Deviations

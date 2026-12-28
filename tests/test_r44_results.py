@@ -127,10 +127,10 @@ TESTS = {
 
 
 def _squares(c: dict) -> float | None:
-    """Mean of ((estimate - truth) / planned standard error of 24 sessions)**2 where that error is at most 0.3."""
+    """Mean of ((estimate - truth) / planned standard error of 24 sessions)**2, rates and drift, error at most 0.3."""
     out = []
     for name, one in zip(NAMES, c["truth_scores"]["std_error_of_one_session"], strict=True):
-        if one is not None and one**2 <= 24 * 0.09:
+        if name in ("k01", "k10", "bias_drift_var") and one is not None and one**2 <= 24 * 0.09:
             gap = _coordinate(name, c["fits"]["merged"]["values"][name]) - _coordinate(name, c["truth"][name])
             out.append(gap**2 * 24 / one**2)
     return fsum(out) / len(out) if out else None
@@ -142,8 +142,8 @@ def _control(r: dict) -> tuple[bool, float]:
         rows = [c["truth_scores"] for c in r["cells"] if c["level"] == level]
         assert len(rows) == 64
         for j in range(5):
-            total = fsum(t["score"][j]["mean"] / sqrt(t["information"][j][j]) for t in rows)
-            spread = sqrt(fsum(t["score"][j]["std_error"] ** 2 / t["information"][j][j] for t in rows))
+            total = fsum(t["score"][j]["mean"] for t in rows)
+            spread = sqrt(fsum(t["score"][j]["std_error"] ** 2 for t in rows))
             largest = max(largest, abs(total / spread))
             ps.append(erfc(abs(total / spread) / sqrt(2.0)))
     return max(c["judge_error"] for c in r["cells"]) <= 0.01 and not any(_holm(ps, 0.01)), largest
@@ -161,9 +161,11 @@ def _confirmed(r: dict) -> dict[str, bool]:
         - c["fits"]["one-gaussian"]["log_likelihood"]
         for c in cells
     ]
-    out["H59"] = enough(sum(t <= 0.1 and c["fits"]["merged"]["converged"] for t, c in zip(tops, cells, strict=True)))
+    held = [min(c["likelihood_ratio"].values()) for c in cells]  # negative: a search with one value held got higher
+    flags = [c["fits"]["merged"]["converged"] for c in cells]
+    out["H59"] = enough(sum(t <= 0.1 and h >= -0.2 and f for t, h, f in zip(tops, held, flags, strict=True)))
     out["H60"] = enough(sum(c["lost_by_one_gaussian"] <= 0.25 for c in cells)) and enough(
-        sum((c["truth_scores"]["bias_square"] or 0.0) <= 0.005 for c in cells)
+        sum(b is not None and b <= 0.005 for b in (c["truth_scores"]["bias_square"] for c in cells))
     )
     counts = {}
     for hid, value in TESTS.items():
@@ -177,8 +179,9 @@ def _confirmed(r: dict) -> dict[str, bool]:
         ("H63", _squares, 0.8, 1.5),
         ("H64", lambda c: sum(v <= 3.841458820694124 for v in c["likelihood_ratio"].values()) / 5, 0.92, 0.985),
     ):
-        _mean, a, b = _interval(_by_base(r, value))
-        out[hid] = low <= a and b <= high
+        values = _by_base(r, value)
+        _mean, a, b = _interval(values)
+        out[hid] = len(values) >= 30 and low <= a and b <= high
     return dict(sorted(out.items()))
 
 
@@ -216,6 +219,9 @@ def test_the_stored_tests_and_intervals_are_those_of_the_cells():
 def test_forecast_score():
     r = _stored()
     ps = r["predictions"].values()
+    if not r["control"]["pass"]:
+        assert r["forecast"] == {"scored": 0}
+        return
     brier = fsum((p["stated_probability"] - (p["verdict"] == "CONFIRMED")) ** 2 for p in ps) / len(ps)
     assert r["forecast"]["brier"] == pytest.approx(brier, rel=1e-12)
 
@@ -292,6 +298,46 @@ def test_the_wrong_guesses_are_those_of_the_registered_stream():
     for c in _stored()["cells"]:
         seeds = [fc.stream_seed(SEED, 5, c["base"], c["level"], j) for j in range(5)]
         assert c["signs"] == [1 if s % 2 else -1 for s in seeds]
+
+
+def test_the_lasting_bias_of_one_cell_reproduces():
+    """The bias of the one-Gaussian likelihood, written as a double sum over pairs of sessions."""
+    fc = _load("hybrid_fit_campaign")
+    r = _stored()
+    index, level = 2, 4
+    c = next(x for x in r["cells"] if (x["base"], x["level"]) == (index, level))["truth_scores"]
+    st = fc.hc.cell_setting(r["setting"]["bases"][index], level)
+    model, plan = fc.hb.model_of(st), tuple(st["long_cycle"] * 20)
+    names, step, gaps, exact = list(NAMES), 0.02, [], []
+    own = {n: _coordinate(n, getattr(model, n)) for n in names}
+    for i in range(200):
+        seed = fc.stream_seed(SEED, 3, index, level, i)
+        data = [(plan, fc.simulate_session(model, plan, seed).readings)]
+        rows = []
+        for likelihood in ("merged", "one-gaussian"):
+            row = []
+            for n in names:
+                ends = [
+                    fc.hf.hybrid_log_likelihood(
+                        fc.hf.with_parameters(model, {n: fc.hf._from_coordinate(n, own[n] + d)}),
+                        data,
+                        likelihood=likelihood,
+                        width=0.5,
+                    )
+                    for d in (step, -step)
+                ]
+                row.append((ends[0] - ends[1]) / (2 * step))
+            rows.append(row)
+        exact.append(rows[0])
+        gaps.append([b - a for a, b in zip(*rows, strict=True)])
+    for j in range(5):
+        assert fsum(s[j] for s in exact) / 200 == pytest.approx(c["score"][j]["mean"], abs=1e-6)
+    # solve I x = g for every session, then average g_a . x_b over all pairs a != b
+    solved = [fc._solve([list(row) for row in c["information"]], g) for g in gaps]
+    pairs = fsum(
+        x * y for a in range(200) for b in range(200) if a != b for x, y in zip(gaps[a], solved[b], strict=True)
+    )
+    assert pairs / (200 * 199) == pytest.approx(c["bias_square"], rel=1e-3, abs=1e-8)
 
 
 def test_stored_base_settings_are_the_ones_printed_before_the_run():

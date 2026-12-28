@@ -12,7 +12,8 @@ starting every time from the same guess, and asks
 
 One work unit is one cell (base setting, noise level). Its random streams: ``train`` sessions the parameters are
 estimated from, ``test`` fresh sessions on which the estimates are judged, ``score`` sessions for the derivatives at the
-truth, a ``control`` session for the comparison with the point-mass filter, ``guess`` the signs of the wrong guess.
+truth, a ``control`` session for the comparison with the point-mass filter, ``guess`` the signs of the wrong guess,
+``plan`` the simulations of a planner.
 
 Modes
 -----
@@ -31,7 +32,7 @@ import json
 import platform
 import sys
 import time
-from math import fsum, sqrt
+from math import ceil, fsum, inf, sqrt
 from pathlib import Path
 from statistics import median
 
@@ -77,22 +78,24 @@ FREE = hf.FREE
 DIMENSION = len(FREE)
 TRAIN, FEW = 24, 8  # sessions of an estimate; the short one uses the first eight of the same sessions
 TEST, POSTERIOR = 100, 30  # fresh sessions for the likelihood, and the first of them for the posterior of the bits
-SCORE = 200  # sessions for the scores at the truth, two independent halves
-STREAM = {"train": 1, "test": 2, "score": 3, "control": 4, "guess": 5}
+SCORE = 200  # sessions for the scores at the truth
+PLANNED = 50  # simulated sessions behind a planned standard error
+STREAM = {"train": 1, "test": 2, "score": 3, "control": 4, "guess": 5, "plan": 6}
 JUDGE_WIDTH = 0.5  # of the likelihood that judges the estimates
 PRIOR_SD = 2.0
-SHIFT = 1.5  # of every coordinate of the wrong guess: a factor of 4.5, up or down at random
+SHIFT = 2.0  # distance of the wrong guess from the truth in every coordinate: a factor of 7.4, up or down at random
 
 LEVEL = 0.05  # Holm over the five sign tests
 CONTROL_LEVEL = 0.01  # Holm over the tests of the control
 GRID_VARIANCE = 1e-3  # smallest variance for which the point-mass filter is run
 TOLERANCE = 0.01  # largest admitted error of the judging likelihood, nats per session
-SEARCH = 0.1  # nats; H59: what another starting point may find beyond the estimate
+SEARCH = 0.1  # nats; H59: what another search may find beyond the estimate
 Z95 = 1.959963984540054
 MOST = 0.95  # H59, H60: share of the cells
-LOST = 0.25  # nats, a tenth of d/2; H60: what the estimate of the one-Gaussian likelihood may lose
-MANY = 1000  # sessions; H60: up to there its lasting bias stays below the statistical error
+LOST = 0.25  # nats, a tenth of d/2; H60: what the estimate of the one-Gaussian likelihood may lose on its sessions
+MANY = 1000  # sessions; H60: up to there its lasting bias costs no more than the statistical error
 RISK = (0.8, 1.4)  # H62: 2 N loss / d
+PLANNABLE = ("k01", "k10", "bias_drift_var")  # H63; the other two show themselves once per session
 KNOWN = 0.3  # largest planned standard error for which H63 speaks
 SQUARE = (0.8, 1.5)  # H63: mean square of (estimate - truth) / planned standard error
 COVER = (0.92, 0.985)  # H64: coverage of 95 % intervals
@@ -124,13 +127,15 @@ FORECAST = {  # stated probabilities, set after the exploration on pilot setting
 # ---------------------------------------------------------------------------------------------
 
 
-def guess_of(model, signs=None):
-    """The model with its five free parameters at the centre of the box the settings are drawn from, or shifted."""
-    centre = {name: getattr(hb.DEFAULT, name) for name in FREE}
-    if signs is not None:
-        for name, sign in zip(FREE, signs, strict=True):
-            centre[name] = hf._from_coordinate(name, hf._to_coordinate(name, centre[name]) + sign * SHIFT)
-    return hf.with_parameters(model, centre)
+def guess_of(model):
+    """The model with its five free parameters at the centre of the box the settings are drawn from."""
+    return hf.with_parameters(model, {name: getattr(hb.DEFAULT, name) for name in FREE})
+
+
+def wrong_guess_of(model, signs):
+    """The model with every free coordinate at the distance ``SHIFT`` from the truth."""
+    moved = zip(FREE, _coordinates(model), signs, strict=True)
+    return hf.with_parameters(model, {n: hf._from_coordinate(n, u + sign * SHIFT) for n, u, sign in moved})
 
 
 def fits_of(model, train, wrong) -> dict:
@@ -173,8 +178,7 @@ def scores_at_the_truth(model, sessions) -> dict:
 
     With ``d`` the expected score of the one-Gaussian likelihood at the truth and ``I`` the information, its estimate
     tends to a point at the distance ``I**-1 d`` from the truth, worth ``d' I**-1 d / 2`` nats per session. ``d`` is
-    the mean difference to the exact score, which has mean zero; the product of two independent halves is an
-    unbiased estimate of the square.
+    the mean difference to the exact score, which has mean zero.
     """
     pairs, u, n = hf._sessions(model, sessions), _coordinates(model), len(sessions)
     exact = _columns(hf._Target(model, pairs, FREE, "merged", JUDGE_WIDTH), u)
@@ -182,16 +186,45 @@ def scores_at_the_truth(model, sessions) -> dict:
     info = [[fsum(a * b for a, b in zip(p, q, strict=True)) / n for q in exact] for p in exact]
     own = [_sum(exact, k) for k in range(n)]
     gap = [[b - a for a, b in zip(s, _sum(cheap, k), strict=True)] for k, s in enumerate(own)]
-    half = n // 2
-    first, second = ([hb._mean([g[j] for g in part]) for j in range(DIMENSION)] for part in (gap[:half], gap[half:]))
-    solved = _solve(info, second)
-    unit = [_solve(info, [1.0 if i == j else 0.0 for i in range(DIMENSION)]) for j in range(DIMENSION)]
+    inverse = [_solve(info, [1.0 if i == j else 0.0 for i in range(DIMENSION)]) for j in range(DIMENSION)]
+    bias = None if None in inverse else squared_mean(gap, inverse)
     return {
         "information": info,
-        "std_error_of_one_session": [sqrt(c[j]) if c is not None and c[j] > 0.0 else None for j, c in enumerate(unit)],
-        "bias_square": None if solved is None else fsum(a * b for a, b in zip(first, solved, strict=True)),
+        "std_error_of_one_session": [
+            sqrt(c[j]) if c is not None and c[j] > 0.0 else None for j, c in enumerate(inverse)
+        ],
+        "bias_square": None if bias is None else bias["mean"],
+        "bias_square_std_error": None if bias is None else bias["std_error"],
         "score": [hm._mean_and_error([s[j] for s in own]) for j in range(DIMENSION)],
     }
+
+
+def squared_mean(vectors: list[list[float]], metric: list[list[float]]) -> dict:
+    """Unbiased estimate of ``m' M m`` for the mean ``m`` of independent vectors, with its jackknife standard error.
+
+    The mean of ``g_i' M g_j`` over all pairs of different vectors; unlike the square of the mean it is not
+    raised by the noise of the vectors.
+    """
+
+    def form(v) -> float:
+        return fsum(a * fsum(m * b for m, b in zip(row, v, strict=True)) for a, row in zip(v, metric, strict=True))
+
+    n, own = len(vectors), [form(v) for v in vectors]
+    total, diagonal = [fsum(c) for c in zip(*vectors, strict=True)], fsum(own)
+    without = [
+        (form([t - g for t, g in zip(total, v, strict=True)]) - (diagonal - q)) / ((n - 1) * (n - 2))
+        for v, q in zip(vectors, own, strict=True)
+    ]
+    middle = hb._mean(without)
+    spread = fsum((w - middle) ** 2 for w in without)
+    return {"mean": (form(total) - diagonal) / (n * (n - 1)), "std_error": sqrt((n - 1) / n * spread)}
+
+
+def planned_errors(model, plan, seed: int, names=FREE) -> dict:
+    """Standard errors of one session that a planner computes who believes ``model``; None without information."""
+    known = hf.session_information(model, plan, names, sessions=PLANNED, seed=seed)
+    errors = {name: known.std_error(name, 1) for name in names}
+    return {name: errors[name] if errors.get(name, inf) < inf else None for name in FREE}
 
 
 def losses(model, models: dict, sessions) -> dict:
@@ -261,11 +294,12 @@ def _work(job) -> dict:
 
     signs = [1 if stream_seed(seed, STREAM["guess"], index, level, j) % 2 else -1 for j in range(DIMENSION)]
     train, test, score = draw("train", TRAIN), draw("test", TEST), draw("score", SCORE)
-    fits = fits_of(model, train, guess_of(model, signs))
+    fits = fits_of(model, train, wrong_guess_of(model, signs))
     best = fits["merged"][0]
     truth = hf.hybrid_parameters(model)
     models = {name: fit.model for name, (fit, _s) in fits.items() if not name.startswith("from-")}
     models["nothing"] = guess_of(model)  # no estimate at all
+    few, begun = fits["few"][0], stream_seed(seed, STREAM["plan"], index, level)
     wald = {name: hf.wald_interval(best, name) for name in FREE}
     return {
         "base": index,
@@ -277,6 +311,7 @@ def _work(job) -> dict:
             "test": len(test),
             "posterior": len(test[:POSTERIOR]),
             "score": len(score),
+            "planned": PLANNED,
             "readings": len(plan),
         },
         "truth": {name: truth[name] for name in FREE},
@@ -291,6 +326,10 @@ def _work(job) -> dict:
         "loss": losses(model, models, test),
         "posterior": posterior_errors(model, models, test[:POSTERIOR]),
         "truth_scores": scores_at_the_truth(model, score),
+        "planned_at": {
+            "guess": planned_errors(guess_of(model), plan, begun),
+            "few": planned_errors(few.model, plan, begun, tuple(n for n in FREE if n not in few.at_edge)),
+        },
         "judge_error": judge_error(model, best.model, draw("control", 1)[0]),
         "seconds": time.perf_counter() - begin,
     }
@@ -321,14 +360,10 @@ def control(cells: list[dict]) -> dict:
     tests = {}
     for level in LEVELS:
         rows = [c for c in cells if c["level"] == level]
-        for j, name in enumerate(FREE):
-            # in units of the information of the cell, so that no cell dominates
-            scaled = []
-            for c in rows:
-                unit = sqrt(c["truth_scores"]["information"][j][j])
-                s = c["truth_scores"]["score"][j]
-                scaled.append({"mean": s["mean"] / unit, "std_error": s["std_error"] / unit})
-            tests[f"{name}/x{hc.LEVELS[level]:g}"] = hm._pooled(scaled)
+        for j, name in enumerate(
+            FREE
+        ):  # not scaled by the information of the same sessions, which would shift the mean
+            tests[f"{name}/x{hc.LEVELS[level]:g}"] = hm._pooled([c["truth_scores"]["score"][j] for c in rows])
     rejected = holm([t["p_value"] for t in tests.values()], CONTROL_LEVEL)
     for t, r in zip(tests.values(), rejected, strict=True):
         t["holm_rejected"] = r
@@ -349,7 +384,10 @@ def _share(hits: list[bool]) -> dict:
 
 def _interval(values: list[float]) -> dict:
     """95 % normal interval for the mean; with few base settings it is shown but decides nothing."""
-    n, mean = len(values), hb._mean(values)
+    n = len(values)
+    if n < 2:
+        return {"base_settings": n, "mean": values[0] if n else None, "low": None, "high": None, "enough": False}
+    mean = hb._mean(values)
     half = Z95 * hb._sd(values) / sqrt(n)
     return {"base_settings": n, "mean": mean, "low": mean - half, "high": mean + half, "enough": n >= MIN_BASES}
 
@@ -385,11 +423,10 @@ def risk(cell: dict, arm: str, sessions: int) -> float:
 
 
 def planned_squares(cell: dict, limit: float = KNOWN) -> list[float]:
-    """((estimate - truth) / planned standard error)**2 where that error is at most ``limit``."""
+    """((estimate - truth) / planned standard error)**2 of the ``PLANNABLE`` where that error is at most ``limit``."""
     out = []
-    for j, name in enumerate(FREE):
-        one = cell["truth_scores"]["std_error_of_one_session"][j]
-        if one is not None and one / sqrt(TRAIN) <= limit:
+    for name, one in zip(FREE, cell["truth_scores"]["std_error_of_one_session"], strict=True):
+        if name in PLANNABLE and one is not None and one / sqrt(TRAIN) <= limit:
             gap = hf._to_coordinate(name, cell["fits"]["merged"]["values"][name])
             gap -= hf._to_coordinate(name, cell["truth"][name])
             out.append((gap * sqrt(TRAIN) / one) ** 2)
@@ -401,9 +438,10 @@ def covered(cell: dict, name: str) -> bool:
 
 
 def _found_more(cell: dict) -> float:
-    """What two searches from other starting points found beyond the one from the guess."""
+    """What other searches found beyond the estimates: two from other starting points, five with one value held."""
     own = cell["fits"]["one-gaussian"]["log_likelihood"]
-    return max(cell["fits"][k]["log_likelihood"] for k in ("from-truth", "from-wrong-guess")) - own
+    elsewhere = max(cell["fits"][k]["log_likelihood"] for k in ("from-truth", "from-wrong-guess")) - own
+    return max(elsewhere, -0.5 * min(cell["likelihood_ratio"].values()))
 
 
 def decide(cells: list[dict]) -> dict:
@@ -412,7 +450,8 @@ def decide(cells: list[dict]) -> dict:
     search = _share([_found_more(c) <= SEARCH and c["fits"]["merged"]["converged"] for c in cells])
     predictions["H59"] = {"confirmed": search["share"] >= MOST, "search": search}
     lost = _share([c["lost_by_one_gaussian"] <= LOST for c in cells])
-    bias = _share([(c["truth_scores"]["bias_square"] or 0.0) <= DIMENSION / MANY for c in cells])
+    squares = [c["truth_scores"]["bias_square"] for c in cells]
+    bias = _share([v is not None and v <= DIMENSION / MANY for v in squares])
     predictions["H60"] = {
         "confirmed": lost["share"] >= MOST and bias["share"] >= MOST,
         "lost_little": lost,
@@ -440,6 +479,22 @@ def decide(cells: list[dict]) -> dict:
         if not gate["pass"]:
             out[hid] |= {"verdict": "VOID", "verdict_without_control": verdict}
     return {"control": gate, "predictions": out}
+
+
+def _ratio_of_sessions(cells: list[dict], belief: str, name: str) -> dict:
+    """Sessions a planner asks for who believes the guess (or the estimate from few sessions), over those needed."""
+    j, ratios = FREE.index(name), []
+    for c in cells:
+        planned, needed = c["planned_at"][belief][name], c["truth_scores"]["std_error_of_one_session"][j]
+        if planned is not None and needed is not None:
+            ratios.append((planned / needed) ** 2)
+    ratios.sort()
+    n = len(ratios)
+    return {
+        "cells": n,
+        **{f"quantile_{q}": ratios[min(n - 1, n * q // 100)] for q in (5, 25, 50, 75, 95)},
+        "within_a_factor_of_2": sum(0.5 <= r <= 2.0 for r in ratios),
+    }
 
 
 def describe(cells: list[dict]) -> dict:
@@ -490,11 +545,22 @@ def describe(cells: list[dict]) -> dict:
             "planned_within_limit": sum(e is not None and e / sqrt(TRAIN) <= KNOWN for e in errors),
         }
     out["loss_over_d_by_2n_few"] = _interval(_by_base(cells, lambda c: risk(c, "few", FEW)))
-    squares = sorted(c["truth_scores"]["bias_square"] or 0.0 for c in cells)
-    out["bias_of_one_gaussian"] = {
+    known = [c["truth_scores"] for c in cells if c["truth_scores"]["bias_square"] is not None]
+    squares = sorted(t["bias_square"] for t in known)
+    high = squares[ceil(0.95 * len(squares)) - 1]
+    out["bias_of_one_gaussian"] = {  # single values are noisy, so no statement rests on the largest one
+        "cells": len(known),
         "positive": sum(v > 0.0 for v in squares),
-        "largest": squares[-3:],
-        "sessions_until_it_counts": DIMENSION / squares[-1] if squares[-1] > 0.0 else None,
+        "above_two_std_errors": sum(t["bias_square"] > 2.0 * t["bias_square_std_error"] for t in known),
+        "surely_above_the_limit": sum(
+            t["bias_square"] - 2.0 * t["bias_square_std_error"] > DIMENSION / MANY for t in known
+        ),
+        "median": median(squares),
+        "quantile_95": high,
+        "sessions_until_it_counts_at_the_quantile": DIMENSION / high if high > 0.0 else None,
+    }
+    out["sessions_planned_over_needed"] = {
+        belief: {name: _ratio_of_sessions(cells, belief, name) for name in PLANNABLE} for belief in ("guess", "few")
     }
     out["lost_by_one_gaussian"] = {
         "median": median(c["lost_by_one_gaussian"] for c in cells),
@@ -581,7 +647,14 @@ def run(seed: int, bases: list[dict], journal: Path, jobs: int = 1) -> dict:
             "bases": bases,
             "design_digest": hc.design_digest(bases),
             "free": list(FREE),
-            "sessions": {"train": TRAIN, "few": FEW, "test": TEST, "posterior": POSTERIOR, "score": SCORE},
+            "sessions": {
+                "train": TRAIN,
+                "few": FEW,
+                "test": TEST,
+                "posterior": POSTERIOR,
+                "score": SCORE,
+                "planned": PLANNED,
+            },
             "readings": READINGS,
             "judge_width": JUDGE_WIDTH,
             "guess": {name: getattr(hb.DEFAULT, name) for name in FREE},

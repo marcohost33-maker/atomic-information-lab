@@ -9,6 +9,7 @@ from __future__ import annotations
 import copy
 import importlib.util
 import json
+import random
 import re
 import sys
 from math import exp, fsum, sqrt
@@ -65,6 +66,7 @@ def test_protocol_and_runner_state_the_same_setting():
         "test": fc.TEST,
         "posterior": fc.POSTERIOR,
         "score": fc.SCORE,
+        "planned": fc.PLANNED,
         "judge_width": fc.JUDGE_WIDTH,
         "prior_sd": fc.PRIOR_SD,
         "shift": fc.SHIFT,
@@ -88,8 +90,9 @@ def test_protocol_and_runner_state_the_same_rules():
     assert [r[0] for r in rows] == IDS == sorted(fc.FORECAST)
     assert {r[0]: float(r[3]) for r in rows} == fc.FORECAST
     rule = {r[0]: r[2] for r in rows}
-    assert "at most 0.1 nats" in rule["H59"] and "at least 95 %" in rule["H59"]
-    assert "at most 0.25 nats" in rule["H60"] and "is at most 0.005" in rule["H60"]
+    assert "more than 0.1 nats" in rule["H59"] and "is below -0.2" in rule["H59"]
+    assert "at least 95 %" in rule["H59"] and rule["H60"].count("at least 95 %") == 2
+    assert "at most 0.25 nats" in rule["H60"] and "is known and at most 0.005" in rule["H60"]
     assert [fc.SEARCH, fc.MOST, fc.LOST, fc.DIMENSION / fc.MANY, fc.KNOWN] == [0.1, 0.95, 0.25, 0.005, 0.3]
     for hid, limits in {"H62": fc.RISK, "H63": fc.SQUARE, "H64": fc.COVER}.items():
         assert f"between {limits[0]:g} and {limits[1]:g}" in rule[hid]
@@ -100,6 +103,7 @@ def test_protocol_and_runner_state_the_same_rules():
         "Holm family at level 0.05",
         "by at most 0.01 nats",
         "at least 8 base settings",
+        "at least 30 of them",
         "where they are at most 0.3",
     ):
         assert phrase in text, phrase
@@ -115,12 +119,14 @@ def test_every_parameter_that_is_estimated_varies_and_the_others_are_known():
     assert [getattr(guess, n) for n in fc.FREE] == [0.07, 0.045, 0.5, 0.25, 0.01]
 
 
-def test_the_wrong_guess_is_shifted_by_the_stated_amount():
+def test_the_wrong_guess_is_off_by_the_stated_amount_in_every_parameter():
     model = hb.model_of(hc.cell_setting(hc.draw_bases(fc.PILOT_SEED)[0], 0))
-    wrong = fc.guess_of(model, [1, -1, 1, -1, 1])
-    assert wrong.k01 == pytest.approx(0.07 * exp(1.5)) and wrong.k10 == pytest.approx(0.045 * exp(-1.5))
-    assert wrong.prior_one == pytest.approx(1.0 / (1.0 + exp(-1.5)))
-    assert wrong.bias_drift_var == pytest.approx(0.01 * exp(1.5))
+    wrong = fc.wrong_guess_of(model, [1, -1, 1, -1, 1])
+    assert wrong.k01 == pytest.approx(model.k01 * exp(2.0)) and wrong.k10 == pytest.approx(model.k10 * exp(-2.0))
+    odds = model.prior_one / (1.0 - model.prior_one) * exp(2.0)
+    assert wrong.prior_one == pytest.approx(odds / (1.0 + odds))
+    assert wrong.bias_drift_var == pytest.approx(model.bias_drift_var * exp(2.0))
+    assert wrong.actions == model.actions and wrong.bias_ar == model.bias_ar
 
 
 # --------------------------------------------------------------------------------- decision rules
@@ -160,8 +166,10 @@ def _cell(base: int, level: int) -> dict:
             "information": [[4.0 if i == j else 0.0 for j in range(n)] for i in range(n)],
             "std_error_of_one_session": [planned] * n,
             "bias_square": 1e-4,
+            "bias_square_std_error": 2e-5,
             "score": [{"mean": 0.0, "std_error": 0.1}] * n,
         },
+        "planned_at": {who: dict.fromkeys(truth, planned * f) for who, f in (("guess", 2.0), ("few", 1.0))},
         "judge_error": 1e-5,
     }
 
@@ -212,8 +220,10 @@ def _some(change, one_in):
         (_some(_fit("from-truth", log_likelihood=-99.8), 16), {"H59"}),
         (_some(_fit("from-wrong-guess", log_likelihood=-99.8), 16), {"H59"}),
         (_some(_fit("merged", converged=False), 16), {"H59"}),
+        (_some(lambda c: c["likelihood_ratio"].update(prior_one=-0.21), 16), {"H59"}),
         (_some(lambda c: c.update(lost_by_one_gaussian=0.3), 16), {"H60"}),
         (_some(lambda c: c["truth_scores"].update(bias_square=0.006), 16), {"H60"}),
+        (_some(lambda c: c["truth_scores"].update(bias_square=None), 16), {"H60"}),  # unknown is not small
         (_loss("linear", 0.1), {"H61"}),
         (_loss("guess", 0.12), {"H65"}),
         (lambda c: c["posterior"]["guess"].update(written=0.12), {"H66"}),
@@ -241,13 +251,19 @@ def test_planned_errors_count_only_where_they_are_small():
     cell = _cell(0, 0)
     cell["truth_scores"]["std_error_of_one_session"] = [1.0, 1.0, 2.0, None, 1.4]
     assert len(fc.planned_squares(cell)) == 3  # 0.204, 0.204, 0.286; not 0.408 and not None
-    assert fc.planned_squares(cell, 0.5)[2] == pytest.approx(0.25)
+    cell["truth_scores"]["std_error_of_one_session"] = [2.0, 1.0, 1.0, 1.0, 1.0]
+    assert len(fc.planned_squares(cell)) == 2  # the start of a session does not count, however well it is known
+    assert fc.planned_squares(cell, 0.5)[0] == pytest.approx(0.25)
     # a base setting without any such parameter is left out, not counted as zero
     cells = _grid()
     for c in cells[:3]:
         c["truth_scores"]["std_error_of_one_session"] = [None] * 5
     square = fc.decide(cells)["predictions"]["H63"]["mean_square"]
     assert square["base_settings"] == 31 and square["mean"] == pytest.approx(1.0)
+    for c in cells[3:]:
+        c["truth_scores"]["std_error_of_one_session"] = [None] * 5
+    p = fc.decide(cells)["predictions"]["H63"]
+    assert p["verdict"] == "REFUTED" and p["mean_square"]["mean"] is None
 
 
 def test_decided_against_and_not_decided_are_told_apart():
@@ -296,6 +312,42 @@ def test_a_decision_does_not_change_the_cells():
 
 
 # ------------------------------------------------------------------------------- parts of a cell
+def test_the_square_of_a_mean_is_estimated_without_the_noise():
+    rng = random.Random(8)
+    metric = [[2.0, 0.5], [0.5, 1.0]]
+    mean = [0.3, -0.2]
+    want = 2.0 * 0.09 - 2 * 0.5 * 0.06 + 0.04
+    got, errors = [], []
+    for _ in range(300):
+        vectors = [[m + rng.gauss(0.0, 1.0) for m in mean] for _ in range(20)]
+        one = fc.squared_mean(vectors, metric)
+        got.append(one["mean"])
+        errors.append(one["std_error"])
+    middle = fsum(got) / 300
+    spread = sqrt(fsum((g - middle) ** 2 for g in got) / 299)
+    assert abs(middle - want) < 4.0 * spread / sqrt(300)
+    assert spread == pytest.approx(sqrt(fsum(e * e for e in errors) / 300), rel=0.25)
+    # by hand: two vectors with one pair
+    a, b = [1.0, 2.0], [3.0, -1.0]
+    three = fc.squared_mean([a, b, [0.0, 0.0]], [[1.0, 0.0], [0.0, 1.0]])
+    assert three["mean"] == pytest.approx((1.0 * 3.0 - 2.0 * 1.0) * 2 / 6)
+
+
+def test_sessions_planned_over_needed():
+    cells = _grid(4)
+    out = fc.describe(cells)["sessions_planned_over_needed"]
+    assert out["guess"]["k01"]["quantile_50"] == pytest.approx(4.0) and out["guess"]["k01"]["within_a_factor_of_2"] == 0
+    assert out["few"]["k10"]["quantile_50"] == pytest.approx(1.0) and out["few"]["k10"]["cells"] == 12
+    cells[0]["planned_at"]["few"]["k10"] = None
+    assert fc.describe(cells)["sessions_planned_over_needed"]["few"]["k10"]["cells"] == 11
+
+
+def test_a_planner_without_information_says_none():
+    model = hb.model_of(hc.cell_setting(hc.draw_bases(fc.PILOT_SEED)[1], 2))
+    got = fc.planned_errors(model, ("fast",) * 6, 3, ("k01", "bias_drift_var"))
+    assert got["k01"] > 0.0 and got["prior_one"] is None and set(got) == set(fc.FREE)
+
+
 def test_loss_and_posterior_error_vanish_at_the_truth_and_only_there():
     model = hb.model_of(hc.cell_setting(hc.draw_bases(fc.PILOT_SEED)[3], 2))
     plan = ("fast", "precise") * 8
@@ -321,7 +373,7 @@ def test_scores_at_the_truth_have_mean_zero_and_give_the_planned_errors(monkeypa
     known = hf.session_information(model, plan, sessions=400, seed=5)
     for name, one in zip(fc.FREE, got["std_error_of_one_session"], strict=True):
         assert one == pytest.approx(known.std_error(name, 1), rel=0.5), name
-    assert abs(got["bias_square"]) < 0.05
+    assert abs(got["bias_square"]) < 0.05 and got["bias_square_std_error"] > 0.0
 
 
 # -------------------------------------------------------------------------------------- pipeline
@@ -337,7 +389,15 @@ def small(tmp_path_factory):
     """Three pilot settings, ten readings per session, few sessions; run twice, once resumed."""
     with pytest.MonkeyPatch.context() as mp:
         mp.setattr(hc, "LONG_REPEAT", 2)
-        for name, value in {"READINGS": 10, "TRAIN": 12, "FEW": 6, "TEST": 8, "POSTERIOR": 3, "SCORE": 20}.items():
+        for name, value in {
+            "READINGS": 10,
+            "TRAIN": 12,
+            "FEW": 6,
+            "TEST": 8,
+            "POSTERIOR": 3,
+            "SCORE": 20,
+            "PLANNED": 5,
+        }.items():
             mp.setattr(fc, name, value)
         bases = hc.draw_bases(fc.PILOT_SEED)[:3]
         path = tmp_path_factory.mktemp("r44") / "a.journal"
@@ -362,7 +422,16 @@ def test_the_run_is_complete(small):
         assert set(c["loss"]) == set(c["posterior"]) == set(ARMS)
         assert set(c["fits"]) == set(ARMS[:-1]) | {"from-truth", "from-wrong-guess"}
         assert set(c["signs"]) <= {-1, 1} and len(c["signs"]) == 5
-        assert c["sessions"] == {"train": 12, "few": 6, "test": 8, "posterior": 3, "score": 20, "readings": 10}
+        assert c["sessions"] == {
+            "train": 12,
+            "few": 6,
+            "test": 8,
+            "posterior": 3,
+            "score": 20,
+            "planned": 5,
+            "readings": 10,
+        }
+        assert set(c["planned_at"]) == {"guess", "few"}
         assert c["fits"]["merged"]["log_likelihood"] >= c["log_likelihood_of_truth"] - 1e-3
         assert set(c["fits"]["three"]["values"]) == {"k01", "k10", "bias_drift_var"}
 

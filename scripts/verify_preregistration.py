@@ -730,6 +730,7 @@ R44_ROWS = {
     "test": ("fresh sessions for the loss", int),
     "posterior": ("fresh sessions for the posterior", int),
     "score": ("sessions for the scores at the truth", int),
+    "planned": ("simulated sessions behind a plan", int),
     "judge_width": ("width of the judge", float),
     "prior_sd": ("standard deviation of the prior", float),
     "shift": ("shift of the wrong guess", float),
@@ -750,7 +751,7 @@ def r44_results_setting(results: dict) -> dict:
     bases = st["bases"]
     design = {"levels": R44_SIX_LEVELS, "bases": bases}
     recomputed = hashlib.sha256(json.dumps(design, sort_keys=True, separators=(",", ":")).encode()).hexdigest()
-    counts = ("train", "few", "test", "posterior", "score")
+    counts = ("train", "few", "test", "posterior", "score", "planned")
     drawn = {b["index"]: b for b in bases}
     return {
         "base_seed": st["base_seed"],
@@ -781,7 +782,7 @@ def r44_results_setting(results: dict) -> dict:
 def _c5_r44(proto_pre: str | None, results_text: str | None) -> dict:
     want = r44_protocol_setting(proto_pre or "")
     got = r44_results_setting(json.loads(results_text or "{}"))
-    counts = tuple(want[k] for k in ("train", "few", "test", "posterior", "score", "readings"))
+    counts = tuple(want[k] for k in ("train", "few", "test", "posterior", "score", "planned", "readings"))
     return {
         "pass": all(got[k] == v for k, v in want.items())
         and got["recomputed_digest"] == want["design_digest"]
