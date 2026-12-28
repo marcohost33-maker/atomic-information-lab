@@ -70,6 +70,7 @@ def test_module_entry_point_subprocess():
     env = {**os.environ, "PYTHONPATH": str(SRC)}
     ok = subprocess.run(
         [sys.executable, "-m", "atomic_information_lab", "solve", "--horizon", "2"],
+        stdin=subprocess.DEVNULL,
         capture_output=True,
         text=True,
         env=env,
@@ -79,6 +80,7 @@ def test_module_entry_point_subprocess():
     assert json.loads(ok.stdout)["first_action"] == "reference"
     bad = subprocess.run(
         [sys.executable, "-m", "atomic_information_lab", "solve", "--horizon", "7"],
+        stdin=subprocess.DEVNULL,
         capture_output=True,
         text=True,
         env=env,

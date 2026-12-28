@@ -421,12 +421,21 @@ def test_exploration_used_pilot_settings_and_the_draft_runner():
     assert doc["provenance"]["sha256"]["runner"] == hashlib.sha256(source.encode("utf-8")).hexdigest()
 
 
+def _figures(node, path: str = "") -> dict[str, float]:
+    """Every value of nested dictionaries, keyed by its path."""
+    if not isinstance(node, dict):
+        return {path: node}
+    return {k: v for key, child in node.items() for k, v in _figures(child, f"{path}/{key}").items()}
+
+
 def test_protocol_quotes_the_exploration_as_stored():
     doc = json.loads(EXPLORATION.read_text(encoding="utf-8"))
     flat = re.sub(r"\s+", " ", _frozen())
     camp = {k: v["cells"] for k, v in doc["campaigns"].items()}
     d = hm.decide(camp["L"], camp["G"], camp["X"])  # the registered runner on the stored cells
-    assert d["control"] == doc["control"] and d["control"]["pass"]
+    # up to the last digits: erfc comes from the C library of the platform (tests/_fuzzy_libm.py)
+    assert _figures(d["control"]) == pytest.approx(_figures(doc["control"]), rel=1e-12, abs=1e-15)
+    assert d["control"]["pass"] is doc["control"]["pass"] is True
     assert f"{d['control']['largest_difference_to_grid']:.1e}" == "1.1e-08"
     assert f"{d['control']['largest_difference_to_exact']:.1e}" == "5.5e-10"
     assert f"{max(abs(t['z']) for t in d['control']['tests'].values()):.2f}" == "2.15"

@@ -952,6 +952,7 @@ def _run_suite(src: Path, suite: str, work: Path, limit: float = BASELINE_LIMIT)
     env = {**os.environ, "PYTHONPATH": str(src), "PYTHONDONTWRITEBYTECODE": "1"}
     probe = subprocess.run(
         [sys.executable, "-c", "import atomic_information_lab as m; print(m.__file__)"],
+        stdin=subprocess.DEVNULL,
         capture_output=True,
         text=True,
         env=env,
@@ -973,7 +974,9 @@ def _run_suite(src: Path, suite: str, work: Path, limit: float = BASELINE_LIMIT)
         str(ROOT / suite),
     ]
     try:
-        run = subprocess.run(command, capture_output=True, text=True, env=env, cwd=ROOT, timeout=limit)
+        run = subprocess.run(
+            command, stdin=subprocess.DEVNULL, capture_output=True, text=True, env=env, cwd=ROOT, timeout=limit
+        )
     except subprocess.TimeoutExpired:
         return "hang", [], 0
     failed, kinds, executed = [], set(), 0

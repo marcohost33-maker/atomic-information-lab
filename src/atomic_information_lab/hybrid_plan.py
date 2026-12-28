@@ -60,6 +60,8 @@ __all__ = [
 HYBRID_PLAN_SCOPE = "NUMERICAL_DYNAMIC_PROGRAMMING_SWITCHING_LINEAR_GAUSSIAN"
 MAX_HYBRID_HORIZON = 4
 TAIL = 7.0  # standard deviations of the reading covered beyond every component
+MIN_STEP = 1.0 / 64.0  # far beyond what the rule needs; without a limit a tiny step exhausts the memory
+MAX_NODES = 1 << 12  # readings of one integral; reached when the noise is tiny against the distance 1 of the levels
 
 _LINES = ((0, 0), (0, 1), (1, 0), (1, 1))
 
@@ -111,8 +113,8 @@ class HybridPlanner:
         objective = Objective() if objective is None else objective
         if type(objective) is not Objective:
             raise ValueError("objective must be an Objective")
-        if not _finite(step) or not 0.0 < step <= 1.0:
-            raise ValueError("need 0 < step <= 1")
+        if not _finite(step) or not MIN_STEP <= step <= 1.0:
+            raise ValueError(f"need {MIN_STEP} <= step <= 1")
         self.model = model
         self.objective = objective
         self.step = float(step)
@@ -248,8 +250,14 @@ class HybridPlanner:
         s = self._kalman(var, action)[0]
         h, reach, rho = self.step * sqrt(s), TAIL * sqrt(s), self.model.bias_ar
         means = [rho * m for _x0, _x, m in comps]
-        low = floor((min(means) - reach) / h)
-        high = ceil((max(means) + (0.0 if self._steps[action][3] else 1.0) + reach) / h)
+        first = min(means) - reach
+        last = max(means) + (0.0 if self._steps[action][3] else 1.0) + reach
+        if not last - first <= MAX_NODES * h:
+            raise ValueError(
+                f"the noise of {action!r} (standard deviation {sqrt(s):.3g} of the reading) needs more than "
+                f"{MAX_NODES} grid points at step {self.step}; use a larger step"
+            )
+        low, high = floor(first / h), ceil(last / h)
         return [(j * h, h) for j in range(low, high + 1)]
 
     def _loss(self, comps: dict[_Key, float]) -> float:

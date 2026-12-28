@@ -206,6 +206,7 @@ def test_malformed_requests_are_refused():
         (lambda: HybridPlanner("model"), "HybridModel"),
         (lambda: HybridPlanner(DEFAULT_HYBRID_MODEL, "loss"), "Objective"),
         (lambda: HybridPlanner(DEFAULT_HYBRID_MODEL, step=0.0), "step"),
+        (lambda: HybridPlanner(DEFAULT_HYBRID_MODEL, step=1e-9), "step"),
         (lambda: HybridPlanner(DEFAULT_HYBRID_MODEL, width=0.0), "width"),
         (lambda: p.solve(horizon=5), "horizon"),
         (lambda: p.solve(horizon=True), "horizon"),
@@ -217,3 +218,21 @@ def test_malformed_requests_are_refused():
     ):
         with pytest.raises(ValueError, match=message):
             call()
+
+
+@pytest.mark.parametrize("noise_var", [1e-10, 1e-300])
+def test_a_grid_too_large_for_the_memory_is_refused_before_it_is_built(noise_var):
+    """Nearly noiseless readings of an offset that is known: the grid would need 1e6 points and more."""
+    sharp = GaussianAction("sharp", backaction=0.01, noise_var=noise_var, energy=0.01)
+    p = HybridPlanner(HybridModel(bias_prior_var=0.0, bias_drift_var=0.0, actions=(sharp,)))
+    with pytest.raises(ValueError, match="grid points"):
+        p.solve(horizon=2)
+    assert p.solve(horizon=1).value <= p.solve(horizon=0).value  # one reading ahead needs no such grid
+
+
+def test_the_smallest_step_and_a_sharp_reading_still_work():
+    fine = HybridPlanner(DEFAULT_HYBRID_MODEL, step=1.0 / 64.0).solve(horizon=1).value
+    assert fine == pytest.approx(HybridPlanner(DEFAULT_HYBRID_MODEL).solve(horizon=1).value, rel=1e-8)
+    sharp = GaussianAction("sharp", backaction=0.01, noise_var=1e-4, energy=0.01)
+    m = HybridModel(bias_prior_var=0.0, bias_drift_var=0.0, actions=(sharp,))
+    assert HybridPlanner(m).solve(horizon=2).value < 0.05

@@ -8,6 +8,11 @@ on:
 permissions:
   contents: read
 
+# a newer push to a pull request replaces the run of the older one; runs on main always finish
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.sha }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
 jobs:
   test:
     name: test (${{ matrix.os }}, py${{ matrix.python }})
@@ -37,15 +42,42 @@ jobs:
       - name: Format check
         run: python -m ruff format --check .
       - name: Tests
+        env:
+          AIL_NO_SKIPS: "1" # a test that skips itself, for want of git history say, is not a pass (tests/conftest.py)
         run: python -m pytest -q
       - name: Pre-registration chain (git history)
-        # every registered chain (R29, R33, R34, R37 to R41); fails closed on a squashed or rewritten history
+        # every registered chain (R29, R33, R34, R37 to R42); fails closed on a squashed or rewritten history
         run: python scripts/verify_preregistration.py --chain all > "$RUNNER_TEMP/prereg.json" || { cat "$RUNNER_TEMP/prereg.json"; exit 1; }
       - name: CLI smoke test (installed package)
         run: |
           cd "$RUNNER_TEMP"
           python -m atomic_information_lab solve --horizon 2
           if python -m atomic_information_lab solve --horizon 9; then exit 1; fi
+      - name: Working tree unchanged by the tests
+        run: |
+          status="$(git status --porcelain)" # assigned first: a failure of git itself stops the step
+          if [ -n "$status" ]; then echo "$status"; exit 1; fi
+
+  fuzzy-libm:
+    # The figures of the C math library move by up to one unit in the last place (tests/_fuzzy_libm.py): what
+    # passes here does not depend on the platform's rounding of exp, log or erfc.
+    name: tests with another math library
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - uses: actions/setup-python@5fda3b95a4ea91299a34e894583c3862153e4b97 # v7.0.0
+        with:
+          python-version: "3.13"
+      - name: Install
+        run: python -m pip install pytest==9.1.1 .
+      - name: Tests
+        env:
+          PYTHONPATH: tests
+        run: python -m pytest -q -p _fuzzy_libm
 
   mutation-probe:
     # Own job since R33: 45 mutants (each re-running the suites it names) outgrew the 20-minute limit of

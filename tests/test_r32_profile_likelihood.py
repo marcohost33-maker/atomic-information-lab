@@ -418,7 +418,16 @@ def test_registered_design_table_row_is_reproduced():
         if isinstance(v, float):
             assert stored["bias_prior"][k] == pytest.approx(v, rel=1e-9, abs=1e-15), k
         elif k == "points":
+            # value and statistic of EVERY point, the stuck ones too: they lie on the profile to 1e-9
             assert len(v) == len(stored["bias_prior"][k])
+            for (value, statistic, _flag), old in zip(v, stored["bias_prior"][k], strict=True):
+                assert old[:2] == [value, pytest.approx(statistic, rel=1e-9, abs=1e-15)]
+        elif k == "not_converged":
+            # which far points are flagged is decided by the last bit of exp and log (finding N-95), so the count is
+            # not a figure to reproduce; what must hold on every platform is that no flagged point is near a threshold
+            stuck = [p for p in want["points"] if not p[2]]
+            assert len(stuck) == v
+            assert all(p[1] > 100 * max(CHI2_1_95 / n for n in PL_SESSIONS) for p in stuck)
         else:
             assert stored["bias_prior"][k] == v, k
 
