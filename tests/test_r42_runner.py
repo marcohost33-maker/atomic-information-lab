@@ -6,11 +6,15 @@ fabricated aggregates, the pipeline on pilot settings with shortened plans.
 
 from __future__ import annotations
 
+import ast
 import copy
+import hashlib
 import importlib.util
 import json
 import re
+import subprocess
 import sys
+from math import log2
 from pathlib import Path
 
 import pytest
@@ -351,3 +355,109 @@ def test_fabricated_grid_is_not_changed_by_a_decision():
     before = copy.deepcopy(cells)
     hm.decide(cells, FINE, FINE)
     assert cells == before
+
+
+# ------------------------------------------------------------------- the draft and the exploration
+DRAFT = "9b802a2"  # second draft: runner and protocol before the exploration, not a registration
+EXPLORATION = ROOT / "docs" / "HYBRID_MERGE_EXPLORATION.json"
+
+
+def _at_draft(path: str) -> str:
+    out = subprocess.run(["git", "-C", str(ROOT), "show", f"{DRAFT}:{path}"], capture_output=True, check=False)
+    if out.returncode != 0:
+        pytest.skip(f"needs git history with {DRAFT}")
+    return out.stdout.decode("utf-8")
+
+
+def _statements(source: str) -> dict[str, str]:
+    """Every top-level statement of a module, keyed by the name it binds (else by its text)."""
+    out = {}
+    for node in ast.parse(source).body:
+        text = ast.dump(node)
+        key = ast.dump(node.targets[0]) if isinstance(node, ast.Assign) else getattr(node, "name", text)
+        out[key] = text
+    return out
+
+
+def test_the_runner_differs_from_its_draft_in_the_stated_probabilities_only():
+    old = _statements(_at_draft("scripts/hybrid_merge_campaign.py"))
+    new = _statements((ROOT / "scripts" / "hybrid_merge_campaign.py").read_text(encoding="utf-8"))
+    assert list(old) == list(new)
+    changed = [k for k in new if new[k] != old[k]]
+    assert len(changed) == 1 and "FORECAST" in changed[0]
+
+
+def test_the_rules_of_the_protocol_are_those_of_the_draft():
+    def rows(text):
+        return dict(re.findall(r"^\| (H\d\d) \| (.*) \| [0-9.]+ \|$", text, re.M))
+
+    draft, now = _at_draft("docs/HYBRID_MERGE_PROTOCOL.md"), _frozen()
+    assert rows(draft) == rows(now) and list(rows(now)) == IDS
+    for section in (
+        "## Why this run",
+        "## Model, filters, scoring",
+        "## Design: 64 base settings, six noise levels",
+        "## Setting",
+        "## Campaigns",
+        "## The control",
+        "## Changes since the first draft",
+        "## Limits stated before the run",
+    ):
+        start = draft.index(section)
+        assert draft[start : draft.index("\n## ", start + 3)] in now + "\n## ", section
+    start = draft.index("## Predictions and decision rules")
+    assert draft[start : draft.index("| ID | Prediction")] in now
+    start = draft.index("What the outcomes would mean")
+    assert draft[start : draft.index("\n## ", start)] in now
+
+
+def test_exploration_used_pilot_settings_and_the_draft_runner():
+    doc = json.loads(EXPLORATION.read_text(encoding="utf-8"))
+    assert doc["schema"] == hm.SCHEMA and doc["status"].startswith("exploration")
+    assert doc["setting"]["base_seed"] == hm.PILOT_SEED != hm.BASE_SEED
+    assert doc["setting"]["bases"] == hc.draw_bases(hm.PILOT_SEED) and doc["setting"]["sessions"] == hm.EXPLORE
+    assert doc["provenance"]["dirty"] is False and doc["provenance"]["git_head"].startswith(DRAFT)
+    source = _at_draft("scripts/hybrid_merge_campaign.py")
+    assert doc["provenance"]["sha256"]["runner"] == hashlib.sha256(source.encode("utf-8")).hexdigest()
+
+
+def test_protocol_quotes_the_exploration_as_stored():
+    doc = json.loads(EXPLORATION.read_text(encoding="utf-8"))
+    flat = re.sub(r"\s+", " ", _frozen())
+    camp = {k: v["cells"] for k, v in doc["campaigns"].items()}
+    d = hm.decide(camp["L"], camp["G"], camp["X"])  # the registered runner on the stored cells
+    assert d["control"] == doc["control"] and d["control"]["pass"]
+    assert f"{d['control']['largest_difference_to_grid']:.1e}" == "1.1e-08"
+    assert f"{d['control']['largest_difference_to_exact']:.1e}" == "5.5e-10"
+    assert f"{max(abs(t['z']) for t in d['control']['tests'].values()):.2f}" == "2.15"
+    p = d["predictions"]
+    assert {h: p[h]["verdict"] for h in IDS} == {h: "REFUTED" if h == "H57" else "CONFIRMED" for h in IDS}
+    for interval, text in (
+        (p["H52"]["log10_gain"]["discrete-128"], "6.30 (5.66 to 6.60)"),
+        (p["H52"]["log10_gain"]["optimal-512"], "6.86 (6.12 to 7.44)"),
+        (p["H53"]["order"], "3.93 (3.73 to 4.02)"),
+    ):
+        assert f"{interval['median']:.2f} ({interval['low']:.2f} to {interval['high']:.2f})" == text and text in flat
+    square = doc["reported"]["mean_square_to_grid"]
+    assert f"{0.5 * log2(square['merged-w1'] / square['merged-w0.5']):.2f}" == "3.88"
+    one = doc["reported"]["log10_gain"]["one-gaussian"]
+    assert [f"{one[k]['median']:.2f}" for k in hm.BEST_SAMPLED] == ["1.75", "2.38"]
+    counts = {name: (t["positive"], t["negative"]) for q in p.values() for name, t in q.get("tests", {}).items()}
+    assert [counts[f"one/{k}"] for k in hm.BEST_SAMPLED] == [(57, 7), (64, 0)]
+    assert [counts[f"cells/{k}"] for k in ("low/32", "low/128", "high/32", "high/128", "band/32")] == [
+        (62, 0),
+        (64, 0),
+        (1, 24),
+        (1, 17),
+        (18, 8),
+    ]
+    assert [counts[f"sessions/{k}"] for k in ("low/32", "low/128", "high/32", "high/128")] == [
+        (64, 0),
+        (64, 0),
+        (1, 34),
+        (1, 23),
+    ]
+    assert f"{p['H57']['tests']['cells/band/32']['p_value']:.3f}" == "0.076"
+    high = [p["H58"]["tests"][f"sessions/high/{n}"]["median"] for n in (32, 128)]
+    assert [round(0.5 - m, 2) for m in high] == [0.81, 0.82]
+    assert sum(hm.FORECAST.values()) == pytest.approx(5.99)

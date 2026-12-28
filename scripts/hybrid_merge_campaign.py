@@ -106,7 +106,7 @@ SIGN_TESTS = {  # id: ((test, expected sign), ...); one Holm family
         ("sessions/high/128", -1),
     ),
 }
-FORECAST = {f"H{i}": 0.5 for i in range(52, 59)}  # placeholders of the draft; set after the exploration
+FORECAST = {"H52": 0.72, "H53": 0.93, "H54": 0.96, "H55": 0.98, "H56": 0.94, "H57": 0.5, "H58": 0.96}
 
 
 def label_of(width: float) -> str:

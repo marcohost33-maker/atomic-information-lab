@@ -1,8 +1,14 @@
 # R42 pre-registered campaign: merging against sampling, and the rest of the self-diagnosis rule
 
-**Status:** SECOND DRAFT -- not a registration. The first draft (`dd8f6bc`) was explored on pilot base settings and
-read by an independent reviewer; this one contains what follows from both (section *Changes since the first
-draft*). It is explored again at this commit; after that only the stated probabilities and the figures of the exploration change.
+**Status:** registered before any filter was run on the 64 base settings below. This file,
+`scripts/hybrid_merge_campaign.py` with its tests (`tests/test_r42_runner.py`) and the output of the exploration on pilot
+base settings (`docs/HYBRID_MERGE_EXPLORATION.json`) are committed together. A first draft (`dd8f6bc`) was explored and read by
+an independent reviewer of the same model family; the second one (`9b802a2`) contains what followed from both (section *Changes since the first draft*) and
+was explored again at that commit on a clean tree. Since then only this paragraph, the stated probabilities and the section
+*What the exploration showed* have changed. The evaluation of the results by separate code
+(`tests/test_r42_results.py`) was committed before the run as well (`71a29cf`). The results file
+`docs/HYBRID_MERGE_RESULTS.json` is produced afterwards by the unchanged runner. Changes after the run go under
+*Deviations* below, never into the rules.
 
 ## Why this run
 
@@ -189,13 +195,13 @@ The median of the values stands next to every test.
 
 | ID | Prediction | Confirmed if | Stated probability |
 |---|---|---|---|
-| H52 | `merged-w1` is closer to the reference than `discrete-128` and than `optimal-512`, by five orders of magnitude in the squared distance | both sign tests count, positive; lower limits of both median gains at least 5 | 0.5 |
-| H53 | the error of merging falls with the fourth power of the width | the interval of the median order lies between 3.5 and 4.5 | 0.5 |
-| H54 | even one Gaussian per pair of bits is closer than `discrete-128` and than `optimal-512` | both sign tests count, positive | 0.5 |
-| H55 | low zone: `discrete-N` is closer than `optimal-4N`, for `N` = 32 and for 128 | both sign tests count, positive | 0.5 |
-| H56 | high zone: `optimal-4N` is closer, for `N` = 32 and for 128 | both sign tests count, negative | 0.5 |
+| H52 | `merged-w1` is closer to the reference than `discrete-128` and than `optimal-512`, by five orders of magnitude in the squared distance | both sign tests count, positive; lower limits of both median gains at least 5 | 0.72 |
+| H53 | the error of merging falls with the fourth power of the width | the interval of the median order lies between 3.5 and 4.5 | 0.93 |
+| H54 | even one Gaussian per pair of bits is closer than `discrete-128` and than `optimal-512` | both sign tests count, positive | 0.96 |
+| H55 | low zone: `discrete-N` is closer than `optimal-4N`, for `N` = 32 and for 128 | both sign tests count, positive | 0.98 |
+| H56 | high zone: `optimal-4N` is closer, for `N` = 32 and for 128 | both sign tests count, negative | 0.94 |
 | H57 | band, `N` = 32: `discrete-32` is closer in the mean over the band (the question of H51 of R41) | the sign test counts, positive | 0.5 |
-| H58 | single sessions: in the low zone `discrete-N` is closer more often than not, in the high zone less often, for both `N` | all four sign tests count, two positive, two negative | 0.5 |
+| H58 | single sessions: in the low zone `discrete-N` is closer more often than not, in the high zone less often, for both `N` | all four sign tests count, two positive, two negative | 0.96 |
 
 What the outcomes would mean, written before the run. "Not decided" never counts as evidence for the opposite.
 
@@ -218,7 +224,7 @@ of cells in which the discrete filter is closer by slices of `E_N / N` (with the
 distance of the reference and of the merged filters to the point-mass filter in G, which supports H52 and H53
 without the reference; the Brier score of the forecasts. "Largest" means the largest over base settings.
 
-## What was seen before this draft, and what was not
+## What was seen before the registration, and what was not
 
 Not seen: any output of any filter on any of the 64 base settings above; they were printed
 (parameters and plans only) to write the table.
@@ -228,6 +234,24 @@ Seen: R37 to R41 with all outcomes; and an informal look with a prototype on the
 `merged-w1` between 10^4 and 10^7 times smaller than those of the sampled filters, order 3.94, the textbook filter
 ahead of both in most base settings, and the break-even point of the rule near 9/16. The rules above are
 therefore not blind to the pilot settings; they are blind to the registered ones.
+
+## What the exploration showed (pilot base settings, not the registered ones)
+
+The runner of the second draft on 64 pilot base settings (seed 900042) with 20 instead of 60 and 100 sessions per cell. The control
+passed: largest difference to the point-mass filter 1.1e-8, to the exact filter 5.5e-10, largest `|z|` of 18 tests 2.15.
+
+* H52: 64 of 64 base settings for both filters; median gain 6.30 (5.66 to 6.60) against `discrete-128` and 6.86 (6.12 to 7.44)
+  against `optimal-512`. Stated at 0.72 and not higher because the error of `merged-w1` has a long tail: more sessions per
+  cell find larger errors, and the gain falls.
+* H53: order 3.93 (3.73 to 4.02); 3.88 for the pooled distance to the point-mass filter.
+* H54: 57 of 64 and 64 of 64 base settings; the median gain of `one-gaussian` is 1.75 and 2.38 orders.
+* H55: 62 of 62 and 64 of 64. H56: 24 of 25 and 17 of 18 for the sampled filter.
+* H57: 18 of 26 (p = 0.076), not decided. With five times the sessions the values are less noisy, but the number of base settings in the
+  band stays near 30, and a true share near 0.7 is confirmed in about half of all runs: stated at 0.5.
+* H58: 64 of 64 in the low zone for both `N`; 34 of 35 and 23 of 24 in the high zone, there in the median
+  base setting 81 % and 82 % of the sessions.
+
+The stated probabilities expect 5.99 confirmed predictions of seven.
 
 ## Changes since the first draft
 
