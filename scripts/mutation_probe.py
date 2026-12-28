@@ -988,11 +988,11 @@ MUTANTS = {
         "the best grid point can lie beside a false maximum",
         {FIT: "relation"},
     ),
-    "M129_wrong_guess_pulls_the_rough_start": (
+    "M129_no_start_from_the_linear_optimum": (
         FIT_FILE,
-        '_aim, rough = climb("linear", _grid_starts(aim("linear", None), u)[0], None)',
-        '_aim, rough = climb("linear", _grid_starts(aim("linear", None), u)[0])',
-        "with a prior around a wrong guess every start leads to the same false maximum",
+        "    ends = [climb(first, s) for s in starts]",
+        "    ends = [climb(first, s) for s in starts[:2]]",
+        "both grid starts can lie beside a false maximum",
         {FIT: "relation"},
     ),
     "M130_gives_up_at_a_blind_start": (

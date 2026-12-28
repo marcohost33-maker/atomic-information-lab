@@ -31,15 +31,15 @@ single long session. With few sessions the likelihood is more curved than the es
 swings around the maximum, so the matrix is corrected with the last steps and the changes of the gradient over them
 (BFGS updates; Nocedal & Wright 2006, ch. 6). Steps are cut to a length and halved until the likelihood rises.
 
-The likelihood of a switching model can have several maxima; a common false one lets the bit jump back at once, so that
-it only explains single outliers. The search therefore climbs ``"one-gaussian"`` from three starting points, and
-``"merged"``, which costs several times as much, from the best of the three ends. The starting points are the best point
-of a coarse grid around the given values, the best grid point far away from that one, and the optimum of ``"linear"``,
-itself climbed from the best grid point of its own. This last one is always computed without a prior, because a wrong
-guess would pull it along. That a few cheap comparisons before the search do more than its refinement is known from
-mixture models (Biernacki, Celeux & Govaert 2003, doi:10.1016/S0167-9473(02)00163-9). No start is safe: in 240 pilot
-cases with every starting value off by a factor of 7, 20 or 55 the search ended below the best known maximum twice, both
-times at a factor of 20 and without a prior.
+The likelihood of a switching model can have several maxima; a common false one lets the bit jump back at once, so
+that it only explains single outliers. The search therefore climbs ``"one-gaussian"`` from three starting points, and
+``"merged"``, which costs several times as much, from the best of the three ends. The starting points are the best
+point of a coarse grid around the given values, the best grid point far away from that one, and the optimum of
+``"linear"``, itself climbed from the best grid point of its own and without a prior, so that one of the three does
+not follow a wrong guess. (For mixture models, starting values picked by cheap trials are recommended over random
+ones: Biernacki, Celeux & Govaert 2003, doi:10.1016/S0167-9473(02)00163-9.) No start is safe: in 240 pilot cases with
+every starting value off by a factor of 7, 20 or 55 the search ended below the best known maximum twice, both times at
+a factor of 20 and without a prior.
 
 A variance or a rate can have its maximum at zero, with positive probability even if the truth is positive (the
 "pile-up" of a small random-walk variance; Shephard & Harvey 1990, Stock & Watson 1998). In log coordinates the search
