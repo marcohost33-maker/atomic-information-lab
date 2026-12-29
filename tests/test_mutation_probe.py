@@ -95,6 +95,60 @@ def test_a_survivor_must_have_run_as_many_tests_as_the_baseline(monkeypatch):
         probe.probe([mid])
 
 
+# ------------------------------------------------------------------ R45: several suites at a time
+def _stub(monkeypatch, tmp_path, mutants):
+    """A catalogue on two tiny suites that check a file of the copy they run on."""
+    suites = {}
+    for name in ("a", "b"):
+        path = tmp_path / f"test_{name}.py"
+        path.write_text(
+            "from pathlib import Path\n\nimport atomic_information_lab as m\n\n\n"
+            "def test_text():\n"
+            "    text = (Path(m.__file__).parent / 'model.py').read_text(encoding='utf-8')\n"
+            f"    assert 'BROKEN_{name}' not in text\n",
+            encoding="utf-8",
+        )
+        suites[name] = str(path)
+    first = (ROOT / "src" / probe.MODEL).read_text(encoding="utf-8").splitlines()[0]
+    monkeypatch.setattr(probe, "SUITE_COST", {suites["a"]: 1.0, suites["b"]: 2.0})
+    monkeypatch.setattr(
+        probe,
+        "MUTANTS",
+        {
+            m: (probe.MODEL, first, f"{first} BROKEN_{hit}", "x", want)
+            for m, hit, want in ((m, hit, {suites[k]: v for k, v in w.items()}) for m, hit, w in mutants)
+        },
+    )
+    return suites
+
+
+def test_parallel_runs_do_not_mix_up_their_copies(monkeypatch, tmp_path, capsys):
+    """Every mutant is seen by the suite it breaks and by no other, in the order asked for, whatever ran at once."""
+    mutants = [(f"X{i}", "ab"[i % 2], {"ab"[i % 2]: "relation", "ba"[i % 2]: "survives"}) for i in range(6)]
+    _stub(monkeypatch, tmp_path, mutants)
+    out = probe.probe(None, jobs=4)
+    assert out["all_as_expected"] and list(out["mutants"]) == [m for m, _, _ in mutants]
+    assert out == probe.probe(None)
+    said = capsys.readouterr().err
+    assert said.count("baseline ") == 4 and said.count(": as expected") == 12
+
+
+def test_a_failure_in_one_of_several_runs_ends_the_probe(monkeypatch, tmp_path):
+    _stub(monkeypatch, tmp_path, [("X0", "a", {"a": "relation"}), ("X1", "b", {"a": "survives"})])
+    broken = dict(probe.MUTANTS)
+    rel, _, new, what, want = broken["X1"]
+    broken["X1"] = (rel, "no such text anywhere", new, what, want)
+    monkeypatch.setattr(probe, "MUTANTS", broken)
+    with pytest.raises(RuntimeError, match="X1: anchor must occur exactly once"):
+        probe.probe(None, jobs=2)
+
+
+@pytest.mark.parametrize("jobs", [0, -1, True, 1.0])
+def test_the_number_of_jobs_is_checked(jobs):
+    with pytest.raises(ValueError, match="jobs must be"):
+        probe.probe([], jobs=jobs)
+
+
 # ------------------------------------------------------------------ R36: sharded probe in CI
 @pytest.mark.parametrize("n", [1, 2, 3, 4, 7])
 def test_shards_are_disjoint_and_cover_the_catalogue(n):

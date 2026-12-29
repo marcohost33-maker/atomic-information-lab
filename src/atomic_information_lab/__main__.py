@@ -82,16 +82,89 @@ def _build_parser() -> argparse.ArgumentParser:
     )
     hp.add_argument("--plan", required=True, help="comma-separated action names, e.g. fast,fast,precise,reference")
     hp.add_argument("--repeat", type=int, default=1, help="repeat the plan this many times (default 1)")
-    hp.add_argument("--kind", choices=("discrete", "optimal", "bootstrap", "exact"), default="discrete")
-    hp.add_argument("--particles", type=int, default=256, help="number of particles (ignored for --kind exact)")
+    hp.add_argument("--kind", choices=("discrete", "optimal", "bootstrap", "exact", "merged"), default="discrete")
+    hp.add_argument("--particles", type=int, default=256, help="number of particles (not for exact and merged)")
+    hp.add_argument(
+        "--width", type=_finite_float, default=0.5, help="cell width of --kind merged, in standard deviations"
+    )
     hp.add_argument("--seed", type=int, default=0, help="seed of the simulated session and of the filter")
     hp.add_argument("--lag", type=int, default=16, help="readings after which the written-bit estimate is frozen")
-    hp.add_argument("--k01", type=_finite_float, default=0.07)
-    hp.add_argument("--k10", type=_finite_float, default=0.045)
-    hp.add_argument("--prior-one", type=_finite_float, default=0.5)
-    hp.add_argument("--bias-prior-var", type=_finite_float, default=0.25)
-    hp.add_argument("--bias-drift-var", type=_finite_float, default=0.01)
-    hp.add_argument("--bias-ar", type=_finite_float, default=1.0)
+    ahead = sub.add_parser(
+        "hybrid-plan",
+        help="switching linear-Gaussian hybrid: stop now, or which reading next? (dynamic programming, R43)",
+    )
+    ahead.add_argument("--horizon", type=int, default=2, help="readings still allowed (at most 4; 3 takes seconds)")
+    ahead.add_argument(
+        "--history", default="", help="readings taken so far as action=value, e.g. reference=0.31,fast=1.12"
+    )
+    ahead.add_argument("--alpha", type=_finite_float, default=0.5)
+    ahead.add_argument("--energy-lambda", type=_finite_float, default=0.012)
+    ahead.add_argument("--retention-weight", type=_finite_float, default=0.0)
+    ahead.add_argument("--step", type=_finite_float, default=0.5, help="grid of the integral, in standard deviations")
+    ahead.add_argument("--width", type=_finite_float, default=1.0, help="cell width of the belief")
+    fp = sub.add_parser(
+        "hybrid-fit",
+        help="switching linear-Gaussian hybrid: maximum-likelihood estimates of its parameters from recorded sessions, "
+        "with intervals (R44)",
+    )
+    fp.add_argument(
+        "--sessions",
+        required=True,
+        help='JSON file: a list of {"plan": ["fast", ...], "readings": [0.93, ...]}, one entry per session',
+    )
+    fp.add_argument("--likelihood", choices=("merged", "one-gaussian", "linear"), default="merged")
+    fp.add_argument(
+        "--prior-sd",
+        type=_finite_float,
+        help="take the values below as a guess with this standard deviation on the logarithmic scale (2: within a "
+        "factor of 7 with probability two thirds), not only as a starting point; advisable with few sessions",
+    )
+    fp.add_argument("--level", type=_finite_float, default=0.95, help="confidence level of the intervals")
+    fp.add_argument("--no-intervals", action="store_true", help="estimates only (intervals take most of the time)")
+    ck = sub.add_parser(
+        "hybrid-check",
+        help="switching linear-Gaussian hybrid: do the recorded sessions fit the model whose parameters are estimated "
+        "from them? Seven measures of misfit, among them a score test of every parameter not estimated (R45)",
+    )
+    ck.add_argument(
+        "--sessions",
+        required=True,
+        help='JSON file: a list of {"plan": [...], "readings": [...]}, one entry per session',
+    )
+    ck.add_argument("--prior-sd", type=_finite_float, help="as in hybrid-fit")
+    ck.add_argument(
+        "--replicates",
+        type=int,
+        default=0,
+        help="simulated data sets (default 0: quick check without them); use 99 with fewer than 200 readings in all",
+    )
+    ck.add_argument("--level", type=_finite_float, default=0.05, help="level of the test")
+    ck.add_argument("--seed", type=int, default=0)
+    ck.add_argument("--known", action="store_true", help="test the values below as they are, estimate nothing")
+    many = sub.add_parser(
+        "hybrid-sessions",
+        help="switching linear-Gaussian hybrid: how many sessions of a plan until its parameters are known to a target "
+        "relative error? (R44)",
+    )
+    many.add_argument("--plan", required=True, help="comma-separated action names of one session")
+    many.add_argument("--repeat", type=int, default=1, help="repeat the plan this many times (default 1)")
+    many.add_argument("--target", type=_finite_float, default=0.2, help="standard error of log(parameter)")
+    many.add_argument("--simulated", type=int, default=100, help="simulated sessions behind the information")
+    many.add_argument("--seed", type=int, default=0)
+    for q in (fp, ck, many):
+        q.add_argument(
+            "--free",
+            default="k01,k10,prior_one,bias_prior_var,bias_drift_var",
+            help="comma-separated parameters to estimate, also bias_ar, noise:ACTION, backaction:ACTION; the values "
+            "below are the starting point for these and the truth for all others",
+        )
+    for q in (hp, ahead, fp, ck, many):
+        q.add_argument("--k01", type=_finite_float, default=0.07)
+        q.add_argument("--k10", type=_finite_float, default=0.045)
+        q.add_argument("--prior-one", type=_finite_float, default=0.5)
+        q.add_argument("--bias-prior-var", type=_finite_float, default=0.25)
+        q.add_argument("--bias-drift-var", type=_finite_float, default=0.01)
+        q.add_argument("--bias-ar", type=_finite_float, default=1.0)
     sp = sub.add_parser("solve", help="solve one single-model instance")
     sp.add_argument("--horizon", type=int, required=True)
     sp.add_argument("--k01", type=_finite_float, default=0.07)
@@ -355,10 +428,135 @@ def _gaussian(args) -> dict:
     return out
 
 
+def _hybrid_model(args):
+    from .hybrid import HybridModel
+
+    return HybridModel(
+        k01=args.k01,
+        k10=args.k10,
+        prior_one=args.prior_one,
+        bias_prior_var=args.bias_prior_var,
+        bias_drift_var=args.bias_drift_var,
+        bias_ar=args.bias_ar,
+    )
+
+
+def _hybrid_plan(args) -> dict:
+    from .hybrid_plan import HYBRID_PLAN_SCOPE, HybridPlanner
+
+    objective = Objective(args.alpha, args.energy_lambda, args.retention_weight)
+    planner = HybridPlanner(_hybrid_model(args), objective, step=args.step, width=args.width)
+    belief, history = planner.initial_belief(), []
+    for item in (part.strip() for part in args.history.split(",") if part.strip()):
+        name, sep, value = item.partition("=")
+        try:
+            y = float(value)
+        except ValueError:
+            y = math.nan
+        if not sep or not math.isfinite(y):
+            raise ValueError(f"--history entries are action=value with a finite value, got {item!r}")
+        belief = planner.update(belief, name.strip(), y)
+        history.append([name.strip(), y])
+    best = planner.solve(belief, args.horizon)
+    return {
+        "scope": HYBRID_PLAN_SCOPE,
+        "history": history,
+        "belief": {**belief.marginals(), "components": len(belief.components)},
+        "horizon": args.horizon,
+        "next": best.action,
+        "value": best.value,
+        "option_values": planner.action_values(belief, args.horizon),
+    }
+
+
+def _names(text: str) -> tuple[str, ...]:
+    return tuple(part.strip() for part in text.split(",") if part.strip())
+
+
+def _read_sessions(path: str) -> list:
+    with open(path, encoding="utf-8") as fh:
+        raw = json.load(fh)
+    if not isinstance(raw, list) or not all(isinstance(r, dict) and set(r) == {"plan", "readings"} for r in raw):
+        raise ValueError('--sessions must hold a JSON list of {"plan": [...], "readings": [...]}')
+    for r in raw:
+        if not isinstance(r["plan"], list) or not isinstance(r["readings"], list):
+            raise ValueError("plan and readings of a session must be JSON lists")
+    return [(tuple(r["plan"]), tuple(r["readings"])) for r in raw]
+
+
+def _hybrid_fit(args) -> dict:
+    from .hybrid_fit import fit_hybrid, likelihood_interval, wald_interval
+
+    sessions = _read_sessions(args.sessions)
+    options = {"likelihood": args.likelihood, "prior_sd": args.prior_sd}
+    fit = fit_hybrid(_hybrid_model(args), sessions, _names(args.free), **options)
+    out = {
+        "scope": fit.scope,
+        "likelihood": fit.likelihood,
+        "prior_sd": fit.prior_sd,
+        "sessions": fit.sessions,
+        "readings": fit.readings,
+        "converged": fit.converged,
+        "reason": fit.reason,
+        "log_likelihood": fit.log_likelihood,
+        "estimates": fit.values,
+        "std_errors_of_coordinates": dict(zip(fit.free, fit.std_errors, strict=True)),
+        "at_edge": list(fit.at_edge),
+        "intervals": None,
+    }
+    if not args.no_intervals and fit.likelihood != "linear" and fit.converged:
+        out["intervals"] = {}
+        for name in fit.free:
+            if fit.prior_sd is None:
+                i = likelihood_interval(fit, sessions, name, args.level)
+            else:  # a likelihood ratio says nothing about a posterior mode
+                i = wald_interval(fit, name, args.level)
+            ends = {"low": i.low, "high": i.high if math.isfinite(i.high) else None}
+            opens = {"low_open": i.low_open, "high_open": i.high_open}
+            out["intervals"][name] = {**ends, **opens, "level": i.level, "method": i.method}
+    return out
+
+
+def _hybrid_check(args) -> dict:
+    from .hybrid_check import check_hybrid
+
+    sessions, free = _read_sessions(args.sessions), () if args.known else _names(args.free)
+    if not args.known and not free:
+        raise ValueError("--free names no parameter; use --known to test the given values")
+    options = {"prior_sd": args.prior_sd, "replicates": args.replicates, "seed": args.seed, "level": args.level}
+    check = check_hybrid(_hybrid_model(args), sessions, free, **options)
+    out = {**dataclasses.asdict(check), "suspects": check.suspects}
+    del out["simulated"]
+    if free and not args.replicates and sum(len(ys) for _, ys in sessions) < 200:
+        out["note"] = (
+            "with so few readings the quick check rejects right models too often "
+            "(22 of 200 with 80 readings at level 0.05); use --replicates 99"
+        )
+    return out
+
+
+def _hybrid_sessions(args) -> dict:
+    from .hybrid_fit import session_information, start_information
+
+    if args.repeat < 1:
+        raise ValueError("--repeat must be at least 1")
+    model, free, plan = _hybrid_model(args), _names(args.free), _names(args.plan) * args.repeat
+    known = session_information(model, plan, free, sessions=args.simulated, seed=args.seed)
+    ideal = {n: i for n, i in start_information(model).items() if n in free}
+    return {
+        "scope": known.scope,
+        "readings_per_session": len(plan),
+        "target_std_error": args.target,
+        "std_error_of_one_session": {n: known.std_error(n, 1) for n in free},
+        "sessions": {n: known.sessions_for(n, args.target) for n in free},
+        "fewest_possible": {n: math.ceil(1.0 / (i * args.target**2)) if i > 0.0 else None for n, i in ideal.items()},
+        "simulated_sessions": known.simulated,
+    }
+
+
 def _hybrid(args) -> dict:
     from .hybrid import (
         MAX_HYBRID_STEPS,
-        HybridModel,
         exact_filter,
         fixed_lag_initial,
         particle_filter,
@@ -372,17 +570,14 @@ def _hybrid(args) -> dict:
     if not 1 <= args.repeat or len(names) * args.repeat > MAX_HYBRID_STEPS:
         raise ValueError(f"--repeat out of range (at most {MAX_HYBRID_STEPS} readings in total)")
     plan = names * args.repeat
-    model = HybridModel(
-        k01=args.k01,
-        k10=args.k10,
-        prior_one=args.prior_one,
-        bias_prior_var=args.bias_prior_var,
-        bias_drift_var=args.bias_drift_var,
-        bias_ar=args.bias_ar,
-    )
+    model = _hybrid_model(args)
     session = simulate_session(model, plan, args.seed)
     if args.kind == "exact":
         trace = exact_filter(model, plan, session.readings)
+    elif args.kind == "merged":
+        from .hybrid_merge import merged_filter
+
+        trace = merged_filter(model, plan, session.readings, width=args.width)
     else:
         trace = particle_filter(
             model, plan, session.readings, particles=args.particles, kind=args.kind, seed=stream_seed(args.seed, 1)
@@ -458,6 +653,14 @@ def main(argv: list[str] | None = None) -> int:
             out = _gaussian(args)
         elif args.command == "hybrid":
             out = _hybrid(args)
+        elif args.command == "hybrid-plan":
+            out = _hybrid_plan(args)
+        elif args.command == "hybrid-fit":
+            out = _hybrid_fit(args)
+        elif args.command == "hybrid-check":
+            out = _hybrid_check(args)
+        elif args.command == "hybrid-sessions":
+            out = _hybrid_sessions(args)
         else:
             pr = Problem(
                 (Hypothesis(args.k01, args.k10, args.bias_flip),),
@@ -485,8 +688,7 @@ def main(argv: list[str] | None = None) -> int:
                 prof = policy_profile(pr, optimal_policy(pr, allow_stop=not args.forced), args.horizon)
                 out["profile"] = dataclasses.asdict(prof)
     except (ValueError, ArithmeticError, OSError) as exc:
-        calibration_commands = ("identify", "designs", "profile-likelihood", "lr-interval", "gaussian", "hybrid")
-        own_range = args.command in calibration_commands or getattr(args, "table", None) == "gaussian"
+        own_range = args.command not in ("reproduce", "solve") or getattr(args, "table", None) == "gaussian"
         hint = "" if own_range else f" (horizon range 0..{MAX_HORIZON})"
         print(f"error: {exc}{hint}", file=sys.stderr)
         return 2

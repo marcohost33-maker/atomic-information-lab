@@ -12,6 +12,7 @@ from __future__ import annotations
 
 import random
 from fractions import Fraction as F
+from functools import cache
 from itertools import product
 from math import erf, sqrt
 
@@ -66,19 +67,15 @@ def _objective(model):
     return (o.alpha, o.energy_lambda, o.retention_weight)
 
 
-_ORACLE_CACHE: dict = {}
-
-
+@cache
 def _oracle_points(model, horizon):
-    key = (id(model), horizon)
-    if key not in _ORACLE_CACHE:
-        prm, obj = _params(model), _objective(model)
-        pts = []
-        for n in range(horizon + 1):
-            for seq in product([a.name for a in model.actions], repeat=n):
-                pts.append((oracle_posterior(prm, seq)["damage"], oracle_plan_value(prm, obj, seq), seq))
-        _ORACLE_CACHE[key] = pts
-    return _ORACLE_CACHE[key]
+    """Damage, value and actions of every plan. Kept per model, by its value: an ``id`` may be used again."""
+    prm, obj = _params(model), _objective(model)
+    pts = []
+    for n in range(horizon + 1):
+        for seq in product([a.name for a in model.actions], repeat=n):
+            pts.append((oracle_posterior(prm, seq)["damage"], oracle_plan_value(prm, obj, seq), seq))
+    return tuple(pts)
 
 
 def _oracle_optimum(model, horizon, delta):

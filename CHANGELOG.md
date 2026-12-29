@@ -5,6 +5,87 @@ Changelog; versioning: SemVer.
 
 ## [Unreleased]
 
+### Added -- hardening of tests and CI
+- `tests/_fuzzy_libm.py`: a pytest plugin that moves every inexact result of `math.exp`, `log`, `erfc` and 18 others by at
+  most one unit in the last place, as another C math library may; CI job "tests with another math library". The reason: a
+  test of R42 compared recomputed p-values bit for bit, passed on the machine that had written them and failed on both CI
+  platforms. With the plugin it fails everywhere.
+- `tests/conftest.py`: with `AIL_NO_SKIPS=1` (set in CI) an unexpected skip fails the session, so a shallow checkout can no
+  longer turn the evidence chains into a green run that checked nothing.
+- `tests/conftest.py`: every test is followed by a comparison of all module constants with their values before it. The reason: two
+  fixtures (R42, R44) changed session counts or lengths for all later tests of their file; the tests of R44 passed in four processes
+  and failed in CI, in one. Both fixtures are repaired.
+- CI: the tests must leave the working tree unchanged; a newer push to a pull request cancels the older run; workflow audit
+  with zizmor; Dependabot for the SHA-pinned actions (at most two pull requests, a week after a release at the earliest).
+
+### Fixed
+- `likelihood_profile.py`: of two searches the lower value won even if it was lower by rounding alone and stuck, so the last bit of `exp` and `log` decided which
+  points are flagged as not converged (N-95). `docs/PROFILE_LIKELIHOOD.json` computed again: 3 of 341 points flagged instead of 18, no other figure changed.
+  Mutant M112 (112 in total).
+- `HybridPlanner` accepted any positive `step`: `hybrid-plan --step 1e-9` ran into a `MemoryError`, and so could an action whose
+  noise is tiny. Steps below 1/64 and grids of more than 4096 readings are now refused with a message.
+- Command-line tests, `verify_preregistration.py` and `mutation_probe.py` no longer hand their standard input to child
+  processes; an invalid handle there stops them on Windows (WinError 6).
+
+### Added -- R46: which plan settles the parameters, pre-registered
+- `scripts/hybrid_design_campaign.py`, `docs/HYBRID_DESIGN_PROTOCOL.md`, `docs/HYBRID_DESIGN_EXPLORATION.json`, `docs/HYBRID_DESIGN_RESULTS.json`, chain `r46`: H77 to H83, six confirmed, H81
+  refuted. Findings N-108 to N-112 (FINDINGS section 21). The README recommends a fixed cycle for estimates; no library code was added.
+- Tests: `tests/test_r46_runner.py`, `tests/test_r46_results.py`.
+
+### Added -- R45: does the estimated hybrid model fit its readings, pre-registered
+- `hybrid_check.py`: `check_hybrid` (six measures of the normal scores and a score test of every parameter not estimated; quick, or with `replicates` a
+  parametric bootstrap that estimates anew every time) and `predictive_scores`. CLI `hybrid-check --sessions FILE`.
+- `scripts/hybrid_check_campaign.py`, `docs/HYBRID_CHECK_PROTOCOL.md`, `docs/HYBRID_CHECK_EXPLORATION.json`, `docs/HYBRID_CHECK_RESULTS.json`, chain `r45`: H69 to H76,
+  all confirmed. Findings N-101 to N-107 (FINDINGS section 20).
+- Added after the registered run: `HybridCheck.suspects`. The largest score test had named the wrong instrument in 20 of 22 cells with a wrong back-action, because with
+  estimated rates only ratios of back-actions can be seen. No p-value changed.
+- Changed after the registered run: the slopes behind the score tests are derivatives carried along in the filter, no longer difference quotients. Their step was too small next to zero (figures
+  differed between machines) and too large for `bias_ar` (score test off by up to 0.75). The score tests are checked against 120 digits on random models, extremes included. `quick` rejects 271 instead of 270 of the 448 wrong laboratories, and the same 4 of 192 right ones.
+- `scripts/hybrid_check_supplement.py`, `docs/HYBRID_CHECK_SUPPLEMENT.json` (post hoc): the whole run once more with the corrected module gives the same eight verdicts. With 80 readings the quick
+  check rejects 22 of 200 right models, the simulated one 11.
+- `hybrid-check` prints a note when the quick check is used on fewer than 200 readings.
+- Tests: `tests/test_r45_check.py`, `test_r45_runner.py`, `test_r45_results.py`, `test_r45_supplement.py`. Mutants M132-M148 (148 in total).
+- CI: the four test jobs run in four processes. In one process the suite had outgrown the 20-minute limit on Windows.
+- `scripts/mutation_probe.py --jobs N` runs several suites at a time, each on its own copy, and reports progress on stderr. With 148 mutants one CI shard had run into the 45-minute limit on one core.
+  `SUITE_COST` measured again.
+
+### Added -- R44: estimating the hybrid model from its readings, pre-registered
+- `hybrid_fit.py`: `fit_hybrid` (maximum likelihood with the deterministic likelihood of `merged_filter`, or with `prior_sd` a posterior mode around
+  a guess), `likelihood_interval`, `likelihood_ratio`, `wald_interval`, `session_information` and `start_information` for planning the
+  number of sessions. CLI `hybrid-fit --sessions FILE` and `hybrid-sessions --plan ...`.
+- `scripts/hybrid_fit_campaign.py`, `docs/HYBRID_FIT_PROTOCOL.md`, `docs/HYBRID_FIT_RESULTS.json`, chain `r44`: H59 to H68, eight confirmed, one
+  undecided, one refuted. Findings N-96 to N-100 (FINDINGS section 19).
+- Changed after the registered run: `at_edge` names both rates where they can grow together without bound, and the upper end of their likelihood-ratio intervals
+  is then open. No estimate changed.
+- Tests: `tests/test_r44_fit.py`, `test_r44_cli.py`, `test_r44_runner.py`, `test_r44_results.py`. Mutants M113-M131 (131 in total).
+
+### Added -- R43: planning with STOP in the hybrid model
+- `hybrid_plan.py`: `HybridPlanner` (best rule, value of every option, look-ahead rules, best fixed plan, evaluation of any
+  rule) and `HybridBelief`, for at most four further readings; dynamic programming over merged components with a trapezoidal
+  rule for the reading. CLI `hybrid-plan [--history reference=0.31,fast=1.12]`.
+- `scripts/hybrid_planning.py` and `docs/HYBRID_PLANNING_RESULTS.json`: 54 deterministic cases, each on two grids. Findings
+  N-91 to N-94 (FINDINGS section 17): a one-step rule cannot see the use of a calibration; with three readings the best
+  order is to read first and calibrate afterwards; the two-step rule is no safe replacement for the full depth.
+- Tests: `tests/test_r43_plan.py` against nested Simpson integrals over the path sum (`tests/_hybrid_plan_oracle.py`) and
+  against simulated sessions; `tests/test_r43_results.py` ties the figures in the texts to the file. Mutants M106-M111.
+
+### Added -- R42: merging against sampling (64 new base settings), pre-registered
+- `docs/HYBRID_MERGE_PROTOCOL.md`, `scripts/hybrid_merge_campaign.py`, `tests/test_r42_runner.py`, exploration
+  `docs/HYBRID_MERGE_EXPLORATION.json`; registration `9106a62`, results `docs/HYBRID_MERGE_RESULTS.json` alone in `1dade6b`. Control
+  passed; H52 to H56 and H58 confirmed, H57 not decided (stated beforehand at 0.5).
+- `merged_filter` is now the recommended filter for the hybrid model: more accurate than the largest sampled filters of R40 and R41
+  by about six orders of magnitude in the squared error, and faster. Even one Gaussian per pair of bits beats them in the mean over the noise levels.
+  Findings N-85 to N-90 (FINDINGS section 16).
+- `scripts/verify_preregistration.py`: `--chain r42`; `--chain all` and CI include it. Tests: `tests/test_r42_results.py`, written before the run.
+
+- `scripts/hybrid_merge_supplement.py`, `docs/HYBRID_MERGE_SUPPLEMENT.json` (post hoc): the same holds against every particle filter used since R37, up to
+  4096 particles; the textbook filter does not (undecided against 1024, behind 4096). The protocol had called its opponents the best ones; corrected there.
+
+### Added -- R42: a deterministic filter for long sessions with an error bound
+- `hybrid_merge.py`: `merged_filter`, `merge_error`, `error_bound`, `component_limit`; CLI `hybrid --kind merged [--width W]`.
+  `hybrid.py` is unchanged, so every stored result of R37 to R41 stays reproducible. Mutants M100-M105 (111 in total with R43).
+- `tests/_hybrid_grid.py`: a point-mass filter as a second independent reference, for sessions of any length.
+
 ### Added -- R41: contest between the self-diagnosis rule and the noise level (64 new base settings)
 - Pre-registered run: `docs/HYBRID_CONTEST_PROTOCOL.md`, `scripts/hybrid_contest.py`, `tests/test_r41_runner.py`, exploration
   `docs/HYBRID_CONTEST_EXPLORATION.json`; registration `b9b597c`, results `docs/HYBRID_CONTEST_RESULTS.json` alone in `824e18f`.

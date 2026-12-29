@@ -35,6 +35,7 @@ def test_model_diagnostics_are_nonphysical(hyp):
 def test_cli_self_audit_json():
     p = subprocess.run(
         [sys.executable, "-m", "atomic_information_lab", "solve", "--horizon", "2", "--self-audit"],
+        stdin=subprocess.DEVNULL,
         capture_output=True,
         text=True,
         env=ENV,
@@ -47,6 +48,7 @@ def test_cli_self_audit_json():
 def test_cli_without_self_audit_preserves_old_schema():
     p = subprocess.run(
         [sys.executable, "-m", "atomic_information_lab", "solve", "--horizon", "1"],
+        stdin=subprocess.DEVNULL,
         capture_output=True,
         text=True,
         env=ENV,
@@ -70,6 +72,7 @@ def test_diagnostic_detects_wrong_bellman_value(monkeypatch):
 def test_self_audit_forced_mode_fails_explicitly():
     p = subprocess.run(
         [sys.executable, "-m", "atomic_information_lab", "solve", "--horizon", "2", "--self-audit", "--forced"],
+        stdin=subprocess.DEVNULL,
         capture_output=True,
         text=True,
         env=ENV,

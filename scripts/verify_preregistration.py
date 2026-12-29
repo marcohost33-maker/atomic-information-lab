@@ -1,17 +1,21 @@
 """Check the evidence chain of a pre-registered run from git history alone (R30, AIL-03 / AIL4-04).
 
 Usage:
-    python scripts/verify_preregistration.py [--repo DIR] [--chain r29|r33|r34|r37|r38|r39|r40|r41|all] [--head REV]
+    python scripts/verify_preregistration.py [--repo DIR] [--chain CHAIN|all] [--head REV]
     python scripts/verify_preregistration.py [--repo DIR] [--prereg COMMIT] [--head REV]   (R29 files)
 
-Chains (R34b, R37 to R41): ``r29`` (default; protocol ``docs/ESTIMATOR_PROTOCOL.md``
+Chains (R34b, R37 to R42, R44 to R46): ``r29`` (default; protocol ``docs/ESTIMATOR_PROTOCOL.md``
 registered in ``1097c2d``), ``r33`` (``docs/PL_FALSIFICATION_PROTOCOL.md``, runner registered in
 ``01048a6``), ``r34`` (``docs/GAUSSIAN_PROTOCOL.md``, registered in ``f1eb353``), ``r37``
 (``docs/HYBRID_PROTOCOL.md``, registered in ``4d37fd3``), ``r38``
 (``docs/HYBRID_BLIND_PROTOCOL.md``, registered in ``2c4d883``), ``r39``
 (``docs/HYBRID_LADDER_PROTOCOL.md``, registered in ``1a5b211``), ``r40``
-(``docs/HYBRID_TRANSFER_PROTOCOL.md``, registered in ``73b049b``) and ``r41``
-(``docs/HYBRID_CONTEST_PROTOCOL.md``, registered in ``b9b597c``); ``all`` checks every chain. C5 is
+(``docs/HYBRID_TRANSFER_PROTOCOL.md``, registered in ``73b049b``), ``r41``
+(``docs/HYBRID_CONTEST_PROTOCOL.md``, registered in ``b9b597c``), ``r42``
+(``docs/HYBRID_MERGE_PROTOCOL.md``, registered in ``9106a62``), ``r44``
+(``docs/HYBRID_FIT_PROTOCOL.md``, registered in ``96a924e``), ``r45``
+(``docs/HYBRID_CHECK_PROTOCOL.md``, registered in ``38d665d``) and ``r46``
+(``docs/HYBRID_DESIGN_PROTOCOL.md``, registered in ``d7e5c1a``); ``all`` checks every chain. C5 is
 chain-specific; for ``r33`` it is not implemented and listed under ``not_checked`` instead of
 being counted as a pass. Prints a JSON report and exits 0 only if every check passes.
 
@@ -84,7 +88,8 @@ class GitError(RuntimeError):
 
 
 def _git(repo: Path, *args: str, check: bool = True) -> str | None:
-    r = subprocess.run(["git", "-C", str(repo), *args], capture_output=True, timeout=60)
+    # no inherited stdin: its handle can be invalid on Windows (WinError 6)
+    r = subprocess.run(["git", "-C", str(repo), *args], stdin=subprocess.DEVNULL, capture_output=True, timeout=60)
     if r.returncode != 0:
         if check:
             raise GitError(f"git {' '.join(args)}: {r.stderr.decode(errors='replace').strip()}")
@@ -595,6 +600,407 @@ def _c5_r41(proto_pre: str | None, results_text: str | None) -> dict:
     }
 
 
+R42_ROWS = {
+    "base_seed": ("base seed", int),
+    "bases": ("base settings", int),
+    "anchored": ("base settings with reference readings", int),
+    "levels": ("noise levels", _levels),
+    "sessions_p": ("sessions campaign P, per cell", int),
+    "sessions_l": ("sessions campaign L, per cell", int),
+    "sessions_g": ("sessions campaign G, per cell", int),
+    "sessions_x": ("sessions campaign X, per cell", int),
+    "readings_short": ("readings short plan", int),
+    "readings_long": ("readings long plan", int),
+    "reference_width": ("width of the reference", float),
+    "design_digest": ("design digest", str),
+}
+
+
+def r42_protocol_setting(text: str) -> dict:
+    """Seed, base settings, levels, session counts, plan lengths, reference and digest of the R42 protocol."""
+    return _setting_rows(text, R42_ROWS)
+
+
+R42_FILTERS = [
+    "discrete-32",
+    "optimal-128",
+    "discrete-128",
+    "optimal-512",
+    "merged-w2",
+    "merged-w1",
+    "merged-w0.5",
+    "one-gaussian",
+]
+
+
+def _forecasts(text: str, ids: list[str]) -> dict:
+    """The stated probabilities in the last column of the prediction table."""
+    frozen = _frozen(text) or ""
+    out = {}
+    for hid in ids:
+        m = re.search(rf"^\| {hid} \|.*\| ([0-9.]+) \|\r?$", frozen, flags=re.MULTILINE)
+        if not m:
+            raise ValueError(f"no stated probability for {hid}")
+        out[hid] = float(m.group(1))
+    return out
+
+
+def _r42_zone(ess: float, n: int) -> str:
+    """The zone of a cell, written again from the protocol (limits 3/8, 9/16 and 3/4 of ``n``)."""
+    return "low" if 8 * ess < 3 * n else "band" if 16 * ess < 9 * n else "middle" if 4 * ess < 3 * n else "high"
+
+
+def r42_results_setting(results: dict) -> dict:
+    """The R42 quantities as recorded, digest and zones recomputed, and what each campaign ran."""
+    st, camp = results["setting"], results["campaigns"]
+    bases, levels = st["bases"], st["levels"]
+    design = {"levels": levels, "bases": bases}
+    recomputed = hashlib.sha256(json.dumps(design, sort_keys=True, separators=(",", ":")).encode()).hexdigest()
+    cells = {name: camp[name]["cells"] for name in "PLGX"}
+    pilot = {(c["base"], c["level"]): c["ess"] for c in cells["P"]}
+    return {
+        "base_seed": st["base_seed"],
+        "bases": len(bases),
+        "anchored": sum(bool(b["anchored"]) for b in bases),
+        "levels": levels,
+        "sessions_p": st["sessions"]["P"],
+        "sessions_l": st["sessions"]["L"],
+        "sessions_g": st["sessions"]["G"],
+        "sessions_x": st["sessions"]["X"],
+        "readings_short": st["readings"]["short"],
+        "readings_long": st["readings"]["long"],
+        "reference_width": st["reference_width"],
+        "design_digest": st["design_digest"],
+        "recomputed_digest": recomputed,
+        "grid": sorted([b["index"], level] for b in bases for level in range(len(levels))),
+        "ran_cells": {name: sorted([c["base"], c["level"]] for c in part) for name, part in cells.items()},
+        "ran_sessions": {name: sorted({c["sessions"] for c in part}) for name, part in cells.items()},
+        "ran_noise": sorted({(c["level"], c["noise_factor"]) for part in cells.values() for c in part}),
+        "filters": st["filters"],
+        "ran_filters": sorted({tuple(sorted(c["scores"])) for c in cells["L"]}),
+        "zones_from_the_pilot": all(
+            c["rule"][str(n)]["pilot_ess"] == pilot[c["base"], c["level"]][str(n)]
+            and c["rule"][str(n)]["zone"] == _r42_zone(pilot[c["base"], c["level"]][str(n)], n)
+            for c in cells["L"]
+            for n in (32, 128)
+        ),
+        "test_levels": [st["level"], st["control_level"]],
+        "tolerance": results["control"]["tolerance"],
+        "dirty": results["provenance"]["dirty"],
+        "plan_lengths": [
+            sorted({len(b["short_plan"]) for b in bases}),
+            sorted({len(b["long_cycle"]) for b in bases}),
+        ],
+        "strata": sorted({b["stratum"] for b in bases}),
+        "forecasts": {hid: p["stated_probability"] for hid, p in sorted(results["predictions"].items())},
+    }
+
+
+def _c5_r42(proto_pre: str | None, results_text: str | None) -> dict:
+    want = r42_protocol_setting(proto_pre or "")
+    got = r42_results_setting(json.loads(results_text or "{}"))
+    return {
+        "pass": all(got[k] == v for k, v in want.items())
+        and got["recomputed_digest"] == want["design_digest"]
+        and len(got["grid"]) == want["bases"] * len(want["levels"])
+        and all(got["ran_cells"][name] == got["grid"] for name in "PLGX")
+        and got["ran_sessions"] == {name: [want[f"sessions_{name.lower()}"]] for name in "PLGX"}
+        and got["ran_noise"] == list(enumerate(want["levels"]))
+        and got["filters"] == R42_FILTERS
+        and got["ran_filters"] == [tuple(sorted(R42_FILTERS))]
+        and got["zones_from_the_pilot"]
+        and got["test_levels"] == [0.05, 0.01]
+        and got["tolerance"] == 1e-6
+        and got["dirty"] is False
+        and got["plan_lengths"][0] == [want["readings_short"]]
+        and len(got["plan_lengths"][1]) == 1
+        and want["readings_long"] % got["plan_lengths"][1][0] == 0
+        and got["strata"] == ["outside"]
+        and got["forecasts"] == _forecasts(proto_pre or "", [f"H{i}" for i in range(52, 59)]),
+        "protocol": want,
+        "results": got,
+    }
+
+
+R44_ROWS = {
+    "base_seed": ("base seed", int),
+    "bases": ("base settings", int),
+    "anchored": ("base settings with reference readings", int),
+    "levels": ("noise levels", _levels),
+    "readings": ("readings per session", int),
+    "train": ("sessions for an estimate", int),
+    "few": ("sessions for the short estimate", int),
+    "test": ("fresh sessions for the loss", int),
+    "posterior": ("fresh sessions for the posterior", int),
+    "score": ("sessions for the scores at the truth", int),
+    "planned": ("simulated sessions behind a plan", int),
+    "judge_width": ("width of the judge", float),
+    "prior_sd": ("standard deviation of the prior", float),
+    "shift": ("shift of the wrong guess", float),
+    "design_digest": ("design digest", str),
+}
+R44_SIX_LEVELS = [0.35, 0.7, 1.4, 2.8, 5.6, 11.2]  # the digest covers the six levels of R40, of which three are run
+R44_ARMS = ["few", "guess", "linear", "merged", "one-gaussian", "three", "wrong-guess"]
+
+
+def r44_protocol_setting(text: str) -> dict:
+    """Seed, base settings, levels, session counts, the two guesses and the digest of the R44 protocol."""
+    return _setting_rows(text, R44_ROWS)
+
+
+def r44_results_setting(results: dict) -> dict:
+    """The R44 quantities as recorded, the digest recomputed, and what each cell ran."""
+    st, cells = results["setting"], results["cells"]
+    bases = st["bases"]
+    design = {"levels": R44_SIX_LEVELS, "bases": bases}
+    recomputed = hashlib.sha256(json.dumps(design, sort_keys=True, separators=(",", ":")).encode()).hexdigest()
+    counts = ("train", "few", "test", "posterior", "score", "planned")
+    drawn = {b["index"]: b for b in bases}
+    return {
+        "base_seed": st["base_seed"],
+        "bases": len(bases),
+        "anchored": sum(bool(b["anchored"]) for b in bases),
+        "levels": st["levels"],
+        "readings": st["readings"],
+        **{k: st["sessions"][k] for k in counts},
+        "judge_width": st["judge_width"],
+        "prior_sd": st["prior_sd"],
+        "shift": st["shift"],
+        "design_digest": st["design_digest"],
+        "recomputed_digest": recomputed,
+        "ran": sorted([c["base"], c["noise_factor"]] for c in cells),
+        "ran_sessions": sorted({tuple(c["sessions"][k] for k in (*counts, "readings")) for c in cells}),
+        "ran_arms": sorted({tuple(sorted(c["loss"])) for c in cells}),
+        "truth_is_the_base_setting": all(c["truth"] == {n: drawn[c["base"]][n] for n in st["free"]} for c in cells),
+        "free": st["free"],
+        "guess": st["guess"],
+        "test_levels": [st["level"], st["control_level"]],
+        "tolerance": results["control"]["tolerance"],
+        "dirty": results["provenance"]["dirty"],
+        "strata": sorted({b["stratum"] for b in bases}),
+        "forecasts": {hid: p["stated_probability"] for hid, p in sorted(results["predictions"].items())},
+    }
+
+
+def _c5_r44(proto_pre: str | None, results_text: str | None) -> dict:
+    want = r44_protocol_setting(proto_pre or "")
+    got = r44_results_setting(json.loads(results_text or "{}"))
+    counts = tuple(want[k] for k in ("train", "few", "test", "posterior", "score", "planned", "readings"))
+    return {
+        "pass": all(got[k] == v for k, v in want.items())
+        and got["recomputed_digest"] == want["design_digest"]
+        and got["ran"] == sorted([i, level] for i in range(want["bases"]) for level in want["levels"])
+        and got["ran_sessions"] == [counts]
+        and got["ran_arms"] == [tuple(sorted([*R44_ARMS, "nothing"]))]
+        and got["truth_is_the_base_setting"]
+        and got["free"] == ["k01", "k10", "prior_one", "bias_prior_var", "bias_drift_var"]
+        and list(got["guess"].values()) == [0.07, 0.045, 0.5, 0.25, 0.01]
+        and got["test_levels"] == [0.05, 0.01]
+        and got["tolerance"] == 0.01
+        and got["dirty"] is False
+        and got["strata"] == ["outside"]
+        and got["forecasts"] == _forecasts(proto_pre or "", [f"H{i}" for i in range(59, 69)]),
+        "protocol": want,
+        "results": got,
+    }
+
+
+R45_ROWS = {
+    "base_seed": ("base seed", int),
+    "bases": ("base settings", int),
+    "anchored": ("base settings with reference readings", int),
+    "levels": ("noise levels", _levels),
+    "readings": ("readings per session", int),
+    "sessions": ("sessions for an estimate", int),
+    "replicates": ("simulated data sets per check", int),
+    "fresh": ("fresh sessions for the cost", int),
+    "known_sessions": ("sessions of the exact test", int),
+    "noise_common": ("factor on the noise of the common instrument", float),
+    "noise_rare": ("factor on the noise of the rare instrument", float),
+    "backaction": ("factor on the back-action of the common instrument", float),
+    "returning": ("factor on bias_ar", float),
+    "glitch_share": ("share of glitches", float),
+    "glitch_size": ("size of a glitch", float),
+    "gain": ("reading of a one with the wrong gain", float),
+    "day": ("factor on the noise of one day", float),
+    "gross": ("factor on the noise in the control", float),
+    "design_digest": ("design digest", str),
+}
+R45_KINDS = ["right", "noise_common", "noise_rare", "backaction", "returning", "glitch", "gain", "day"]
+R45_WRONG = {"noise_common": "noise:", "noise_rare": "noise:", "backaction": "backaction:", "returning": "bias_ar"}
+
+
+def r45_protocol_setting(text: str) -> dict:
+    """Seed, base settings, levels, session counts, the sizes of the errors and the digest of the R45 protocol."""
+    return _setting_rows(text, R45_ROWS)
+
+
+def _r45_parameter(cycle: list[str], kind: str) -> str:
+    """The parameter that is wrong, found again from the plan."""
+    if kind == "returning":
+        return "bias_ar"
+    ranked = sorted(set(cycle), key=lambda a: (cycle.count(a) if kind == "noise_rare" else -cycle.count(a), a))
+    return R45_WRONG[kind] + ranked[0]
+
+
+def r45_results_setting(results: dict) -> dict:
+    """The R45 quantities as recorded, the digest recomputed, and what each cell ran."""
+    st, cells = results["setting"], results["cells"]
+    bases = st["bases"]
+    design = {"levels": R44_SIX_LEVELS, "bases": bases}
+    recomputed = hashlib.sha256(json.dumps(design, sort_keys=True, separators=(",", ":")).encode()).hexdigest()
+    drawn = {b["index"]: b for b in bases}
+    names = ("k01", "k10", "prior_one", "bias_prior_var", "bias_drift_var")
+    return {
+        "base_seed": st["base_seed"],
+        "bases": len(bases),
+        "anchored": sum(bool(b["anchored"]) for b in bases),
+        **{k: st[k] for k in ("levels", "readings", "sessions", "replicates", "fresh", "known_sessions")},
+        **{k: st["wrong"][k][2] for k in R45_WRONG},
+        "glitch_share": st["glitch"][0],
+        "glitch_size": st["glitch"][1],
+        **{k: st[k] for k in ("gain", "day", "gross", "design_digest")},
+        "recomputed_digest": recomputed,
+        "ran": sorted([c["base"], c["kind"], c["noise_factor"]] for c in cells),
+        "ran_sessions": sorted({(c["sessions"], c["readings"], len(c["simulated"])) for c in cells}),
+        "truth_is_the_base_setting": all(c["truth"] == {n: drawn[c["base"]][n] for n in names} for c in cells),
+        "the_wrong_parameter_was_tested": all(
+            c["knowing"]["parameter"] == _r45_parameter(drawn[c["base"]]["long_cycle"], c["kind"])
+            for c in cells
+            if c["kind"] in R45_WRONG
+        ),
+        "free": st["free"],
+        "guess": st["guess"],
+        "test_levels": [st["alpha"], st["level"]],
+        "dirty": results["provenance"]["dirty"],
+        "strata": sorted({b["stratum"] for b in bases}),
+        "forecasts": {hid: p["stated_probability"] for hid, p in sorted(results["predictions"].items())},
+    }
+
+
+def _c5_r45(proto_pre: str | None, results_text: str | None) -> dict:
+    want = r45_protocol_setting(proto_pre or "")
+    got = r45_results_setting(json.loads(results_text or "{}"))
+    ran = [[i, "right", level] for i in range(want["bases"]) for level in want["levels"]]
+    ran += [
+        [i, kind, want["levels"][(i + j) % len(want["levels"])]]
+        for i in range(want["bases"])
+        for j, kind in enumerate(R45_KINDS)
+        if j
+    ]
+    return {
+        "pass": all(got[k] == v for k, v in want.items())
+        and got["recomputed_digest"] == want["design_digest"]
+        and got["ran"] == sorted(ran)
+        and got["ran_sessions"] == [(want["sessions"], want["readings"], want["replicates"])]
+        and got["truth_is_the_base_setting"]
+        and got["the_wrong_parameter_was_tested"]
+        and got["free"] == ["k01", "k10", "prior_one", "bias_prior_var", "bias_drift_var"]
+        and list(got["guess"].values()) == [0.07, 0.045, 0.5, 0.25, 0.01]
+        and got["test_levels"] == [0.05, 0.05]
+        and got["dirty"] is False
+        and got["strata"] == ["outside"]
+        and got["forecasts"] == _forecasts(proto_pre or "", [f"H{i}" for i in range(69, 77)]),
+        "protocol": want,
+        "results": got,
+    }
+
+
+R46_ROWS = {
+    "base_seed": ("base seed", int),
+    "bases": ("base settings", int),
+    "levels": ("noise levels", _levels),
+    "readings": ("readings per session", int),
+    "many": ("sessions for an estimate", int),
+    "few": ("sessions for the small estimate", int),
+    "information": ("sessions behind the information", int),
+    "cut": ("largest error that counts", float),
+    "backaction": ("factor on the back-action of precise", float),
+    "noise": ("factor on the noise of precise", float),
+    "design_digest": ("design digest", str),
+}
+R46_FIXED = {"mixed": "frppr", "other": "frfrp", "sharp": "ppppr"}
+
+
+def r46_protocol_setting(text: str) -> dict:
+    """Seed, base settings, levels, session counts, the sizes of the errors and the digest of the R46 protocol."""
+    return _setting_rows(text, R46_ROWS)
+
+
+def _r46_best(cell: dict, what: str) -> str:
+    """The cycle with the smallest variance, found again from the recorded ones."""
+    known = {c: v[what] for c, v in cell["information"].items() if v[what] is not None}
+    return min(sorted(known), key=known.__getitem__)
+
+
+def r46_results_setting(results: dict) -> dict:
+    """The R46 quantities as recorded, the digest recomputed, and what each cell ran."""
+    st, cells = results["setting"], results["cells"]
+    bases = st["bases"]
+    design = {"levels": R44_SIX_LEVELS, "bases": bases}
+    recomputed = hashlib.sha256(json.dumps(design, sort_keys=True, separators=(",", ":")).encode()).hexdigest()
+    drawn = {b["index"]: b for b in bases}
+    names = ("k01", "k10", "prior_one", "bias_prior_var", "bias_drift_var")
+    return {
+        "base_seed": st["base_seed"],
+        "bases": len(bases),
+        **{k: st[k] for k in ("levels", "readings", "many", "few", "information", "cut", "design_digest")},
+        "backaction": st["wrong"]["backaction"][1],
+        "noise": st["wrong"]["noise"][1],
+        "recomputed_digest": recomputed,
+        "ran": sorted([c["base"], c["noise_factor"], bool(c["checks"])] for c in cells),
+        "ran_fits": sorted({tuple(sorted(c["fits"])) for c in cells}),
+        "ran_checks": sorted({tuple(sorted(c["checks"])) for c in cells if c["checks"]}),
+        "cycles": sorted({len(c["information"]) for c in cells}),
+        "truth_is_the_base_setting": all(c["truth"] == {n: drawn[c["base"]][n] for n in names} for c in cells),
+        "plans_follow_the_rule": all(
+            c["plans"]
+            == {
+                **R46_FIXED,
+                "random": "".join(a[0] for a in drawn[c["base"]]["long_cycle"]),
+                "chosen_all": _r46_best(c, "all"),
+                "chosen_rates": _r46_best(c, "rates"),
+            }
+            for c in cells
+        ),
+        "wrong": [st["wrong"]["backaction"][0], st["wrong"]["noise"][0]],
+        "free": st["free"],
+        "guess": st["guess"],
+        "test_levels": [st["alpha"], st["level"]],
+        "dirty": results["provenance"]["dirty"],
+        "strata": sorted({b["stratum"] for b in bases}),
+        "forecasts": {hid: p["stated_probability"] for hid, p in sorted(results["predictions"].items())},
+    }
+
+
+def _c5_r46(proto_pre: str | None, results_text: str | None) -> dict:
+    want = r46_protocol_setting(proto_pre or "")
+    got = r46_results_setting(json.loads(results_text or "{}"))
+    levels = want["levels"]
+    ran = [[i, x, k == i % len(levels)] for i in range(want["bases"]) for k, x in enumerate(levels)]
+    arms = (*R46_FIXED, "random", "chosen_all", "chosen_rates")
+    return {
+        "pass": all(got[k] == v for k, v in want.items())
+        and got["recomputed_digest"] == want["design_digest"]
+        and got["ran"] == sorted(ran)
+        and got["ran_fits"] == [tuple(sorted(f"{a}/{n}" for a in arms for n in (want["many"], want["few"])))]
+        and got["ran_checks"]
+        == [tuple(sorted(f"{k}/{a}" for k in ("right", "backaction", "noise") for a in ("mixed", "sharp")))]
+        and got["cycles"] == [51]
+        and got["truth_is_the_base_setting"]
+        and got["plans_follow_the_rule"]
+        and got["wrong"] == ["backaction:precise", "noise:precise"]
+        and got["free"] == ["k01", "k10", "prior_one", "bias_prior_var", "bias_drift_var"]
+        and list(got["guess"].values()) == [0.07, 0.045, 0.5, 0.25, 0.01]
+        and got["test_levels"] == [0.05, 0.05]
+        and got["dirty"] is False
+        and got["strata"] == ["outside"]
+        and got["forecasts"] == _forecasts(proto_pre or "", [f"H{i}" for i in range(77, 84)]),
+        "protocol": want,
+        "results": got,
+    }
+
+
 def _c5_r39(proto_pre: str | None, results_text: str | None) -> dict:
     want = r39_protocol_setting(proto_pre or "")
     got = r39_results_setting(json.loads(results_text or "{}"))
@@ -689,6 +1095,30 @@ CHAINS = {
         "results": "docs/HYBRID_CONTEST_RESULTS.json",
         "setting": _c5_r41,
     },
+    "r42": {
+        "prereg": "9106a62",
+        "protocol": "docs/HYBRID_MERGE_PROTOCOL.md",
+        "results": "docs/HYBRID_MERGE_RESULTS.json",
+        "setting": _c5_r42,
+    },
+    "r44": {
+        "prereg": "96a924e0469f5af493643f86c9ac04333eb3375c",
+        "protocol": "docs/HYBRID_FIT_PROTOCOL.md",
+        "results": "docs/HYBRID_FIT_RESULTS.json",
+        "setting": _c5_r44,
+    },
+    "r45": {
+        "prereg": "38d665d34284464af6ec0eded76dacf04ed6bd70",
+        "protocol": "docs/HYBRID_CHECK_PROTOCOL.md",
+        "results": "docs/HYBRID_CHECK_RESULTS.json",
+        "setting": _c5_r45,
+    },
+    "r46": {
+        "prereg": "d7e5c1a16c8a7e9bb68c1332d87b715c7bd97575",
+        "protocol": "docs/HYBRID_DESIGN_PROTOCOL.md",
+        "results": "docs/HYBRID_DESIGN_RESULTS.json",
+        "setting": _c5_r46,
+    },
 }
 
 
@@ -762,7 +1192,10 @@ def verify(
 
     diagnosis = []
     anc = subprocess.run(
-        ["git", "-C", str(repo), "merge-base", "--is-ancestor", pre, head_sha], capture_output=True, timeout=60
+        ["git", "-C", str(repo), "merge-base", "--is-ancestor", pre, head_sha],
+        stdin=subprocess.DEVNULL,
+        capture_output=True,
+        timeout=60,
     )
     if anc.returncode != 0:
         shallow = (_git(repo, "rev-parse", "--is-shallow-repository", check=False) or "").strip() == "true"

@@ -1,0 +1,24 @@
+# New versions of the SHA-pinned actions, at most two pull requests at a time and a week after a release at the
+# earliest (the rule of the other Coworkerz repositories). The tools pinned in ci.yml (pytest, ruff) are changed
+# by hand: Dependabot does not read versions in `run:` steps.
+version: 2
+updates:
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: weekly
+      day: monday
+      time: "06:00"
+      timezone: Europe/Zurich
+    open-pull-requests-limit: 2
+    cooldown:
+      default-days: 7
+    groups:
+      actions:
+        applies-to: version-updates
+        patterns: ["*"]
+      actions-security:
+        applies-to: security-updates
+        patterns: ["*"]
+    commit-message:
+      prefix: ci

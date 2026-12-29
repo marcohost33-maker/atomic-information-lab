@@ -22,6 +22,9 @@ it measured nothing.
 A baseline run of the unmutated copy must pass every suite, and each run
 checks that the package it imported is the mutated copy, so a kill cannot
 come from a broken setup or a stale installed package.
+
+With ``--jobs N`` N suites run at the same time, each on a copy of its own. The time limits come from
+baselines that ran under the same load. Progress goes to stderr, so that a cancelled job leaves a trace.
 """
 
 from __future__ import annotations
@@ -35,6 +38,7 @@ import sys
 import tempfile
 import time
 import xml.etree.ElementTree as ET
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -69,6 +73,14 @@ TOOLS = "tests/test_r39_tools.py"
 ESS = "tests/test_r39_ess.py"
 CLUSTER = "tests/test_r40_tools.py"
 FREE = "tests/test_r41_tools.py"
+MERGE_FILE = "atomic_information_lab/hybrid_merge.py"
+PLAN_FILE = "atomic_information_lab/hybrid_plan.py"
+MERGE = "tests/test_r42_merge.py"
+PLAN = "tests/test_r43_plan.py"
+FIT_FILE = "atomic_information_lab/hybrid_fit.py"
+FIT = "tests/test_r44_fit.py"
+CHECK_FILE = "atomic_information_lab/hybrid_check.py"
+CHECK = "tests/test_r45_check.py"
 
 # id: (file, old, new, what it breaks, {suite: expected verdict})
 MUTANTS = {
@@ -340,8 +352,8 @@ MUTANTS = {
     ),
     "M39_converged_beats_lower": (
         PL_FILE,
-        "        if best is None or v < best[0] or (v == best[0] and ok and not best[2]):",
-        "        if best is None or (ok and not best[2]) or (ok == best[2] and v < best[0]):",
+        "        if best is None or _prefer(run[0], run[2], best[0], best[2]):",
+        "        if best is None or (run[2] and not best[2]) or (run[2] == best[2] and run[0] < best[0]):",
         "of two starts a converged but higher local minimum replaces a lower value (R32 behaviour)",
         {PL: "relation"},
     ),
@@ -361,7 +373,7 @@ MUTANTS = {
     ),
     "M42_no_backward_sweep": (
         PL_FILE,
-        "        if 2.0 * v < cur.statistic:",
+        "        if _prefer(2.0 * v, ok, cur.statistic, cur.converged):",
         "        if False:",
         "only the forward continuation runs; a point stuck in a higher valley stays there",
         {PL: "relation"},
@@ -779,10 +791,354 @@ MUTANTS = {
         "the upper end uses the beta parameters of the lower end (an equal-tailed interval that is too short)",
         {FREE: "relation"},
     ),
+    "M100_third_moment_dropped": (
+        MERGE_FILE,
+        "    half = fsum(w * ((d - mean) / sd) ** 3 for d, w in points) / 2.0\n",
+        "    half = 0.0\n",
+        "the two points of a cell lie symmetrically about the mean, whatever the skewness",
+        {MERGE: "relation"},
+    ),
+    "M101_shares_of_the_two_points_swapped": (
+        MERGE_FILE,
+        "mass / (1.0 + z * z)))",
+        "mass * z * z / (1.0 + z * z)))",
+        "each of the two points carries the mass of the other one",
+        {MERGE: "relation"},
+    ),
+    "M102_cells_twice_as_long": (
+        MERGE_FILE,
+        "points[stop][0] - points[start][0] <= reach:",
+        "points[stop][0] - points[start][0] <= 2.0 * reach:",
+        "cells are longer than the width the error bound is stated for",
+        {MERGE: "relation"},
+    ),
+    "M103_width_in_units_of_the_variance": (
+        MERGE_FILE,
+        "        reach = width * sqrt(p_var)\n",
+        "        reach = width * p_var\n",
+        "cells far too short: accurate, but the number of components leaves its limit",
+        {MERGE: "relation"},
+    ),
+    "M104_written_bit_ignored_when_merging": (
+        MERGE_FILE,
+        "lines.setdefault((x0, x), []).append((m, w))",
+        "lines.setdefault((x, x), []).append((m, w))",
+        "components with different written bits are merged",
+        {MERGE: "relation"},
+    ),
+    "M105_bound_without_the_factor_two": (
+        MERGE_FILE,
+        "min(1.0, 2.0 * max(0, readings - 1) * merge_error(width))",
+        "min(1.0, max(0, readings - 1) * merge_error(width))",
+        "the bound forgets what conditioning on the readings costs",
+        {MERGE: "relation"},
+    ),
+    "M106_reference_reading_shows_the_bit": (
+        PLAN_FILE,
+        "centre = rho * m + (0.0 if is_ref else new)",
+        "centre = rho * m + new",
+        "the last reading of a plan sees the bit even when it reads the reference",
+        {PLAN: "relation"},
+    ),
+    "M107_inner_reading_is_free": (
+        PLAN_FILE,
+        "        parts = [cost]\n",
+        "        parts = [0.0]\n",
+        "only the last reading is paid for",
+        {PLAN: "relation"},
+    ),
+    "M108_planner_looks_one_step_short": (
+        PLAN_FILE,
+        "self._solve(post, after, horizon - 1).value)",
+        "self._loss(post))",
+        "after the first reading the planner stops, whatever the horizon",
+        {PLAN: "relation"},
+    ),
+    "M109_stops_too_early": (
+        PLAN_FILE,
+        "loss <= min(self._costs.values()):",
+        "loss <= 12.0 * min(self._costs.values()):",
+        "the shortcut stops although a reading could still pay for itself",
+        {PLAN: "relation"},
+    ),
+    "M110_policy_plans_past_the_end": (
+        PLAN_FILE,
+        "belief.bias_var, min(depth, remaining)).action",
+        "belief.bias_var, depth).action",
+        "the look-ahead rule counts on readings it no longer has",
+        {PLAN: "relation"},
+    ),
+    "M111_transition_after_the_reading_forgotten": (
+        PLAN_FILE,
+        "for new, chance in ((0, 1.0 - p01), (1, p01)) if x == 0 else ((0, p10), (1, 1.0 - p10)):",
+        "for new, chance in ((0, 1.0 - p01), (1, p01)) if x == 0 else ((0, p01), (1, 1.0 - p01)):",
+        "the last reading uses the 0->1 rate for both directions",
+        {PLAN: "relation"},
+    ),
+    "M112_rounding_beats_converged": (
+        PL_FILE,
+        "    if ok != old_ok and abs(v - old) <= _INNER_DECREMENT * min(v, old):\n        return ok\n",
+        "",
+        "a stuck run that is lower by rounding alone takes the flag from a converged one (N-95)",
+        {PL: "relation"},
+    ),
+    "M113_fit_swaps_the_rates": (
+        FIT_FILE,
+        "        for line, stay0, stay1 in ((zero, 1.0 - p01, p01), (one, p10, 1.0 - p10)):",
+        "        for line, stay0, stay1 in ((zero, 1.0 - p10, p10), (one, p01, 1.0 - p01)):",
+        "the likelihood of the fit uses each rate for the other direction",
+        {FIT: "relation"},
+    ),
+    "M114_fit_forgets_the_third_moment": (
+        FIT_FILE,
+        "                    half = 0.5 * third / (second * sd)",
+        "                    half = 0.0 * third / (second * sd)",
+        "merged points keep mean and variance but not their skewness",
+        {FIT: "relation"},
+    ),
+    "M115_one_gaussian_loses_the_spread": (
+        FIT_FILE,
+        "                var = sum(w * (p + (m - mean) ** 2) for w, m, p in weighted) / mass",
+        "                var = sum(w * p for w, m, p in weighted) / mass",
+        "the collapsed Gaussian ignores how far its parts lie apart",
+        {FIT: "relation"},
+    ),
+    "M116_linear_forgets_the_flips_of_ones": (
+        FIT_FILE,
+        "share * p10 * (1.0 - p10) + ",
+        "",
+        "the pseudo-likelihood takes a written one for certain to stay",
+        {FIT: "relation"},
+    ),
+    "M117_search_stops_on_a_slope": (
+        FIT_FILE,
+        "        if found is None:\n            search.converged",
+        "        if True:\n            search.converged",
+        "a search with a huge information matrix calls itself converged far from the top",
+        {FIT: "relation"},
+    ),
+    "M118_guess_pulls_in_value_only": (
+        FIT_FILE,
+        "                gradient[i] -= self.weight * (u[j] - self.centre[j])\n",
+        "",
+        "the gradient of a fit with a prior ignores the prior",
+        {FIT: "relation"},
+    ),
+    "M119_penalty_left_in_the_log_likelihood": (
+        FIT_FILE,
+        "        found.value + target.penalty(found.u),",
+        "        found.value,",
+        "the log-likelihood of a fit with a prior is reported with the penalty",
+        {FIT: "relation"},
+    ),
+    "M120_likelihood_ratio_without_the_two": (
+        FIT_FILE,
+        "    return 2.0 * (fit.log_likelihood - _maximise(",
+        "    return 1.0 * (fit.log_likelihood - _maximise(",
+        "the statistic is compared with a quantile it cannot reach often enough",
+        {FIT: "relation"},
+    ),
+    "M121_start_of_a_session_says_too_much": (
+        FIT_FILE,
+        '        "bias_prior_var": 0.5 if',
+        '        "bias_prior_var": 1.0 if',
+        "one squared Gaussian is counted as two",
+        {FIT: "relation"},
+    ),
+    "M122_information_of_all_sessions_for_one": (
+        FIT_FILE,
+        "    matrix = tuple(tuple(v / sessions for v in row) for row in info)",
+        "    matrix = tuple(tuple(v / 1.0 for v in row) for row in info)",
+        "the planner promises the precision of all simulated sessions from one",
+        {FIT: "relation"},
+    ),
+    "M123_updates_without_damping": (
+        FIT_FILE,
+        "        keep = 1.0 if seen >= 0.2 * predicted else 0.8 * predicted / (predicted - seen)",
+        "        keep = 1.0",
+        "a wrong curvature makes the corrected information indefinite",
+        {FIT: "relation"},
+    ),
+    "M124_faint_cells_divide_by_zero": (
+        FIT_FILE,
+        " or mass < _FAINT:",
+        ":",
+        "products of the smallest weights underflow and the likelihood of a poor model raises",
+        {FIT: "relation"},
+    ),
+    "M125_held_coordinate_never_tried_again": (
+        FIT_FILE,
+        "            points = [(guess[j], TOLERANCE)] if flat else []",
+        "            points = []",
+        "a parameter that jumped to its edge stays there",
+        {FIT: "relation"},
+    ),
+    "M126_interval_from_the_wrong_side": (
+        FIT_FILE,
+        'return _interval(name, level, u - z * error, u + z * error, "wald")',
+        'return _interval(name, level, u - z * error, u + error, "wald")',
+        "the upper end of the Wald interval lacks the quantile",
+        {FIT: "relation"},
+    ),
+    "M127_search_from_the_guess_only": (
+        FIT_FILE,
+        "    return [ranked[0], *far[:1]]",
+        "    return [guess, *far[:1]]",
+        "a poor guess leads to a false maximum although the grid holds a better start",
+        {FIT: "relation"},
+    ),
+    "M128_no_second_start_far_away": (
+        FIT_FILE,
+        "    return [ranked[0], *far[:1]]",
+        "    return [ranked[0]]",
+        "the best grid point can lie beside a false maximum",
+        {FIT: "relation"},
+    ),
+    "M129_no_start_from_the_linear_optimum": (
+        FIT_FILE,
+        "    ends = [climb(first, s) for s in starts]",
+        "    ends = [climb(first, s) for s in starts[:2]]",
+        "both grid starts can lie beside a false maximum",
+        {FIT: "relation"},
+    ),
+    "M130_gives_up_at_a_blind_start": (
+        FIT_FILE,
+        "    for here in (u, *starts):",
+        "    for here in (u,):",
+        "poor starting values are mistaken for readings that say nothing",
+        {FIT: "guard"},
+    ),
+    "M131_endless_rates_not_named": (
+        FIT_FILE,
+        "    return pair if shift > 0.0 and target.value(far)",
+        "    return () if shift > 0.0 and target.value(far)",
+        "rates of any size are reported as estimates although only their ratio matters",
+        {FIT: "relation"},
+    ),
+    "M132_scores_of_the_estimated_not_removed": (
+        CHECK_FILE,
+        "            basis.append([v / sqrt(size) for v in column])",
+        "            basis.append([0.0 for v in column])",
+        "what the estimated parameters explain counts against an assumption",
+        {CHECK: "relation"},
+    ),
+    "M133_quick_check_without_bonferroni": (
+        CHECK_FILE,
+        "min(1.0, len(observed) * smallest[0])",
+        "min(1.0, smallest[0])",
+        "the smallest of seven p-values is taken for one",
+        {CHECK: "relation"},
+    ),
+    "M134_nominal_value_of_one_for_the_largest_of_many": (
+        CHECK_FILE,
+        "else -expm1(count * log1p(-p))",
+        "else p",
+        "the largest of 2400 scores is judged like a single one",
+        {CHECK: "relation"},
+    ),
+    "M135_no_new_estimate_for_simulated_data": (
+        CHECK_FILE,
+        "            again = target.model(found.u)",
+        "            again = model",
+        "simulated data sets are judged under the parameters they were drawn with (Durbin 1973)",
+        {CHECK: "relation"},
+    ),
+    "M136_impossible_direction_counts": (
+        CHECK_FILE,
+        "max(0.0, z) if own[name] == 0.0 else min(0.0, z) if own[name] == end else z",
+        "z",
+        "a parameter at the end of its range is found wrong in a direction it cannot go",
+        {CHECK: "relation"},
+    ),
+    "M137_neighbours_across_sessions": (
+        CHECK_FILE,
+        "pairs = [a * b for zs in scores for a, b in zip(zs, zs[1:], strict=False)]",
+        "pairs = [a * b for a, b in zip(every, every[1:], strict=False)]",
+        "the last reading of a session counts as neighbour of the first one of the next",
+        {CHECK: "relation"},
+    ),
+    "M138_upper_tail_lost_in_rounding": (
+        CHECK_FILE,
+        "_STD.inv_cdf(max(below, _TINY)) if below < above else -_STD.inv_cdf(max(above, _TINY))",
+        "_STD.inv_cdf(min(max(below, _TINY), 1.0 - 1e-16))",
+        "no score above 8.2 standard deviations",
+        {CHECK: "relation"},
+    ),
+    "M139_tiny_groups_judged": (
+        CHECK_FILE,
+        "if len(zs) >= MIN_GROUP]",
+        "if zs]",
+        "the spread of four readings names a session",
+        {CHECK: "relation"},
+    ),
+    "M140_observed_not_among_the_rows": (
+        CHECK_FILE,
+        "sum(p <= smallest[0] for p in smallest) / (replicates + 1)",
+        "sum(p <= smallest[0] for p in smallest[1:]) / replicates",
+        "a p-value of zero from 19 simulations",
+        {CHECK: "relation"},
+    ),
+    "M141_the_same_simulated_data_every_time": (
+        CHECK_FILE,
+        "stream_seed(seed, r, i)",
+        "stream_seed(seed, 0, i)",
+        "one simulated data set counted 19 times",
+        {CHECK: "relation"},
+    ),
+    "M142_only_the_largest_score_test_is_a_suspect": (
+        CHECK_FILE,
+        "if most - z * z <= _CLOSE)",
+        "if most - z * z <= 0.0)",
+        "of two assumptions no reading can tell apart one is accused, and a numerical error decides which",
+        {CHECK: "relation"},
+    ),
+    "M143_suspects_without_evidence": (
+        CHECK_FILE,
+        "if len(self.departures) * self.departures[-1].nominal > self.level:",
+        "if self.departures[-1].nominal > 1.0:",
+        "parameters are accused although the score tests do not reject",
+        {CHECK: "relation"},
+    ),
+    "M144_other_rate_does_not_move": (
+        CHECK_FILE,
+        "a * bend * moved, u10 * share + b * bend * moved",
+        "a * bend * moved, u10 * share",
+        "the derivative of a flip probability forgets that both rates share the time, below a rate of 1e-3 only",
+        {CHECK: "relation"},
+    ),
+    "M145_zero_is_no_place_for_a_derivative": (
+        CHECK_FILE,
+        "model = with_parameters(model, {name: _SPECK})",
+        "pass",
+        "at a rate of zero the bit that never flips has no weight, and its derivative is dropped with it",
+        {CHECK: "relation"},
+    ),
+    "M146_spread_of_the_offset_does_not_move": (
+        CHECK_FILE,
+        "2.0 * drho * p",
+        "drho * p",
+        "the derivative in bias_ar is wrong, so its score test is too",
+        {CHECK: "relation"},
+    ),
+    "M147_rounding_counts_as_evidence": (
+        CHECK_FILE,
+        "_NOISE = 1e-8",
+        "_NOISE = 0.0",
+        "a parameter without any effect gets a score test made of rounding, or takes a direction from the others",
+        {CHECK: "relation"},
+    ),
+    "M148_staying_as_one_minus_leaving": (
+        CHECK_FILE,
+        "chances = (b + a * kept) / total,",
+        "chances = 1.0 - a * left / total,",
+        "at high rates the chance to stay is lost in rounding, and with it what the rates do to the likelihood",
+        {CHECK: "relation"},
+    ),
 }
-# Rough wall time of one run of each suite in seconds (Linux, Python 3.13, measured 2026-11-30).
+# Rough wall time of one run of each suite in seconds (Linux, Python 3.13, measured 2026-12-28).
 # Only used to balance shards; a wrong figure costs balance, never coverage. A suite missing here
-# fails tests/test_mutation_probe.py, so a new suite gets a weight when it gets a mutant.
+# fails tests/test_mutation_probe.py, so a new suite gets a weight when it gets a mutant. A suite that
+# grows needs a new figure: the probe prints the time of every baseline.
 SUITE_COST = {
     METAMORPHIC: 1.2,
     SIMULATION: 2.9,
@@ -799,10 +1155,14 @@ SUITE_COST = {
     HYBRID: 7.0,
     PAIRED: 3.5,
     RATIO: 0.8,
-    TOOLS: 0.3,
-    ESS: 0.3,
-    CLUSTER: 1.2,
-    FREE: 0.8,
+    TOOLS: 0.7,
+    ESS: 0.7,
+    CLUSTER: 2.1,
+    FREE: 6.1,
+    MERGE: 4.0,
+    PLAN: 10.0,
+    FIT: 39.0,
+    CHECK: 91.0,
 }
 
 
@@ -862,6 +1222,7 @@ def _run_suite(src: Path, suite: str, work: Path, limit: float = BASELINE_LIMIT)
     env = {**os.environ, "PYTHONPATH": str(src), "PYTHONDONTWRITEBYTECODE": "1"}
     probe = subprocess.run(
         [sys.executable, "-c", "import atomic_information_lab as m; print(m.__file__)"],
+        stdin=subprocess.DEVNULL,
         capture_output=True,
         text=True,
         env=env,
@@ -883,7 +1244,9 @@ def _run_suite(src: Path, suite: str, work: Path, limit: float = BASELINE_LIMIT)
         str(ROOT / suite),
     ]
     try:
-        run = subprocess.run(command, capture_output=True, text=True, env=env, cwd=ROOT, timeout=limit)
+        run = subprocess.run(
+            command, stdin=subprocess.DEVNULL, capture_output=True, text=True, env=env, cwd=ROOT, timeout=limit
+        )
     except subprocess.TimeoutExpired:
         return "hang", [], 0
     failed, kinds, executed = [], set(), 0
@@ -905,26 +1268,37 @@ def _run_suite(src: Path, suite: str, work: Path, limit: float = BASELINE_LIMIT)
     return "survives", [], executed
 
 
-def probe(mutant_ids=None) -> dict:
+def _say(text: str) -> None:
+    print(text, file=sys.stderr, flush=True)
+
+
+def probe(mutant_ids=None, jobs: int = 1) -> dict:
+    if type(jobs) is not int or jobs < 1:
+        raise ValueError("jobs must be a positive integer")
     ids = list(MUTANTS) if mutant_ids is None else list(mutant_ids)
     unknown = set(ids) - set(MUTANTS)
     if unknown:
         raise ValueError(f"unknown mutants: {sorted(unknown)}")
-    suites = sorted({s for i in ids for s in MUTANTS[i][4]})
-    results = {}
+    suites = sorted({s for i in ids for s in MUTANTS[i][4]}, key=lambda s: (-SUITE_COST[s], s))
+    size, limit = {}, {}
     with tempfile.TemporaryDirectory(prefix="ail-mutation-") as tmp:
         work = Path(tmp)
-        src = _copy_src(work / "baseline")
-        size, limit = {}, {}
-        for suite in suites:
+
+        def baseline(suite: str) -> None:
+            own = work / f"baseline-{suites.index(suite)}"
+            src = _copy_src(own)
             start = time.perf_counter()
-            verdict, failed, size[suite] = _run_suite(src, suite, work)
-            limit[suite] = hang_limit(time.perf_counter() - start)
+            verdict, failed, size[suite] = _run_suite(src, suite, own)
+            seconds = time.perf_counter() - start
+            limit[suite] = hang_limit(seconds)
             if verdict != "survives":
                 raise RuntimeError(f"baseline is not green for {suite}: {verdict} {failed[:5]}")
-        for mid in ids:
+            _say(f"baseline {suite}: {seconds:.1f} s")
+
+        def mutant(mid: str) -> dict:
             rel, old, new, what, expected = MUTANTS[mid]
-            src = _copy_src(work / mid)
+            own = work / mid
+            src = _copy_src(own)
             target = src / rel
             text = target.read_text(encoding="utf-8")
             if text.count(old) != 1:
@@ -932,12 +1306,19 @@ def probe(mutant_ids=None) -> dict:
             target.write_text(text.replace(old, new), encoding="utf-8")
             row = {"breaks": what, "suites": {}}
             for suite, want in expected.items():
-                verdict, failed, executed = _run_suite(src, suite, work, limit[suite])
+                verdict, failed, executed = _run_suite(src, suite, own, limit[suite])
                 if verdict == "survives" and executed != size[suite]:
                     raise RuntimeError(f"{mid}: {suite} executed {executed} tests, the baseline {size[suite]}")
                 row["suites"][suite] = {"expected": want, "observed": verdict, "failed_tests": len(failed)}
             row["as_expected"] = all(v["expected"] == v["observed"] for v in row["suites"].values())
-            results[mid] = row
+            _say(f"{mid}: {'as expected' if row['as_expected'] else 'NOT AS EXPECTED'}")
+            return row
+
+        with ThreadPoolExecutor(jobs) as pool:  # threads only wait: every suite is a process of its own
+            list(pool.map(baseline, suites))
+            longest_first = sorted(ids, key=lambda m: (-mutant_cost(m), m))
+            rows = dict(zip(longest_first, pool.map(mutant, longest_first), strict=True))
+    results = {mid: rows[mid] for mid in ids}
     return {
         "schema": SCHEMA,
         "baseline": "green",
@@ -950,6 +1331,7 @@ def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("mutants", nargs="*", help="mutant ids (default: all)")
     parser.add_argument("--shard", default=None, metavar="K/N", help="run only shard K of N (CI matrix)")
+    parser.add_argument("--jobs", type=int, default=1, metavar="N", help="suites run at the same time (default: 1)")
     args = parser.parse_args()
     try:
         if args.shard is not None:
@@ -961,7 +1343,7 @@ def main() -> int:
             ids = shard(int(parts[0]), int(parts[1]))
         else:
             ids = args.mutants or None
-        out = probe(ids)
+        out = probe(ids, args.jobs)
     except (ValueError, RuntimeError) as exc:
         print(json.dumps({"schema": SCHEMA, "verdict": "fail", "error": str(exc)}, sort_keys=True))
         return 2

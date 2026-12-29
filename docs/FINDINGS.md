@@ -850,7 +850,162 @@ Not checked in R41: other `N`, plan lengths other than 100, noise factors outsid
 box; a predictor from several parameters at once; a lower threshold on new ground; the written bit; the unbiasedness of
 the scoring on plans longer than 12 readings beyond the identity; platforms other than Linux with glibc; any instrument.
 
-## 16. Not checked
+## 16. R42 merging against sampling (2026-12-28, same-family)
+
+`src/atomic_information_lab/hybrid_merge.py`; protocol `docs/HYBRID_MERGE_PROTOCOL.md`, runner `scripts/hybrid_merge_campaign.py`, its
+tests and the exploration on 64 pilot base settings were committed together in `9106a62` (drafts `dd8f6bc` and `9b802a2`; the separate
+evaluation of the results in `71a29cf`). The run took place at `9106a62` in a clean worktree (10:36:34Z to 11:24:18Z, 191 CPU-minutes);
+the results file was committed alone in `1dade6b`, the direct child of the registration (chain `r42`: C1–C5 pass).
+
+**Why.** R37 to R41 compared particle filters with each other for five rounds and derived a rule for choosing between two of them. No
+round asked whether sampling is needed at all. For this model it is not: given the bit path the offset has the same variance on
+every path, so the posterior is a set of weighted points on four lines, and close points can be merged.
+
+| ID | Finding | Verdict | Evidence |
+|---|---|---|---|
+| N-85 | Merging points that lie within `width` conditional standard deviations into at most two, which keep mass, mean, variance and third moment, gives a deterministic filter for sessions of any length with a proven bound: one merge costs at most `K width**4 / 3072` in total variation (`K` = 2.8006), the mean error over sessions drawn from the model grows at most linearly in their length, and at most `8 (1 + 1 / (width sqrt(P_t)))` components are left. The bound is loose and says nothing about a single session. | proof in the module; checked numerically against the exact and the point-mass filter | `hybrid_merge.py`, `tests/test_r42_merge.py` |
+| N-86 | It is far more accurate than the largest sampled filters of R40 and R41, and faster. `merged-w1` is closer to the reference in 64 of 64 base settings against each of them; the median gain in squared error is 6.06 (5.36 to 6.47) orders of magnitude against `discrete-128` and 6.63 (6.35 to 7.11) against `optimal-512`. It is in all 64 base settings both more accurate and faster than `discrete-128` and `optimal-512` (time: this pure-Python implementation, not registered). The error falls with the width as the theory says, order 3.99 (3.79 to 4.09). Post hoc the first statement holds against every particle filter used so far, also `discrete-4096`: closer in 64 of 64 base settings and 125 times faster. | H52, H53 CONFIRMED | `docs/HYBRID_MERGE_RESULTS.json`, `tests/test_r42_results.py`, chain `r42` |
+| N-87 | A filter from the textbooks (one Gaussian per pair of bits, Kim 1994) already beats the largest sampled ones of R40 and R41 for the current bit: 56 of 64 base settings against `discrete-128` (p = 5.6e-10) and 61 of 64 against `optimal-512` (p = 4.7e-15), median gain 1.4 and 2.1 orders, at a small fraction of the run time. The mean over the noise levels carries this; from the lowest to the highest level it is closer than `discrete-128` in 11, 14, 28, 43, 59 and 62 of 64 cells (post hoc). At low noise it is no replacement, `merged_filter` is. Nor is it better than any number of particles: against `discrete-1024` it is closer in 39 of 64 base settings (p = 0.10, undecided), against `discrete-4096` in 22 of 64 (post hoc). | H54 CONFIRMED | as above, `docs/HYBRID_MERGE_SUPPLEMENT.json` |
+| N-88 | The two outer zones of the advice of R41, which had been read off its data, hold on 64 new base settings: the discrete filter is closer than the sampled one with four times the particles below 3/8 in 284 of 287 and 316 of 321 cells, from 3/8 to 3/4 in 28 of 52 and 21 of 33, from 3/4 upwards in 3 of 45 and 4 of 30 (`N` = 32 and 128). Whether 9/16 is the right cut stays open: H51 of R41 (18 of 30) and H57 here (15 of 26, p = 0.56) are both undecided for `N` = 32. For `N` = 128 the discrete filter is ahead in 13 of 15 base settings of the band (p = 0.0074, not registered). | H55, H56 CONFIRMED; H57 REFUTED, not decided | as above |
+| N-89 | A single session usually tells the side. By the session's own `E_N` the discrete filter is closer in 99 % of the sessions of the low zone, the sampled one in 83 % (`N` = 32) and 73 % (`N` = 128) of those in the high zone (median base setting). | H58 CONFIRMED | as above |
+| N-90 | The reference is trustworthy at this level. Control: largest difference to the point-mass filter 6.6e-9, to the exact filter 6.8e-10, largest `|z|` of 18 tests 1.82. The point-mass filter knows neither paths nor components, and measured against it alone the order of the error is 4.02. | control passed | as above |
+
+**What changes for R37 to R41.** Their verdicts stand: they compare particle filters with each other, and those comparisons were right. Their
+practical use shrinks. For this model the answer to "which particle filter?" is "none". The rule on `E_N` stays useful where
+sampling cannot be avoided: several continuous quantities, or noise that depends on the bit.
+
+**Self-critique.** (1) Five rounds without an outside opponent are the real defect found here. Comparing only within one family is the known way to
+overstate progress (McGreivy & Hakim 2024, arXiv:2407.07218, on weak baselines); from now on a round on methods names the strongest
+simple competitor first. (2) The reference belongs to the family of the winner. Only the point-mass filter is independent, with one session per cell.
+(3) The predictions were made after an exploration of the same kind; at stated probabilities of 0.93 and more, five of the seven were
+hardly at risk. (4) Six orders of magnitude in the squared error sound larger than they are in use: the root mean squared error falls from 0.011 to
+2.1e-5, and an error of 0.011 in a probability rarely changes a decision. The gain in practice is speed, determinism and a likelihood without sampling noise.
+(5) Everything rests on one continuous quantity with a variance that does not depend on the path. (6) No claim of novelty: every
+ingredient is known (module text).
+
+(7) The protocol called its opponents the best sampled filters of R37 to R41; they were not, larger ones had been
+used as references. The supplement repairs this after the fact, with one session per cell.
+
+**Reproduction.** The test suite derives zones, verdicts, medians, the control and every table row of the protocol again from the stored
+cell figures with separate code, and recomputes one cell from the registered streams (Linux). There is no second full run.
+
+Mutants M100–M105 (`hybrid_merge.py`).
+
+Not checked in R42: other plan lengths than 100 and 12; widths other than 1/16, 1/2, 1 and 2; unknown parameters (the filter is given the true ones);
+models with more than one continuous quantity; `E_N` rules for other `N`; any instrument.
+
+## 17. R43 planning with STOP in the hybrid model (2026-12-28, same-family)
+
+`src/atomic_information_lab/hybrid_plan.py`, `scripts/hybrid_planning.py`, `docs/HYBRID_PLANNING_RESULTS.json`. Deterministic
+figures on a declared grid of 54 cases (18 variants of the default model, one to three readings); no prediction was
+registered and no statement about other models follows. It closes the gap named in R37 ("planning in the hybrid model").
+
+| ID | Finding | Verdict | Evidence |
+|---|---|---|---|
+| N-91 | Merging makes planning in the hybrid model affordable, and the values are right to the accuracy stated. One reading ahead they agree with Simpson integrals over the path sum to 3e-8, a fixed plan of two readings to 1e-5; with a free choice after the first reading both rules have kinks to integrate and agree to 2e-3. Each stored value was computed on two grids: the largest relative difference is 1.7 % (offset variance 1/16, three readings, the greedy rule, whose value jumps where the rule changes its mind), and below 0.6 % in the other 53 cases. The value of the two-step rule equals the average loss of 1500 simulated sessions within 3.5 standard errors. | confirmed by independent computation | `tests/_hybrid_plan_oracle.py`, `tests/test_r43_plan.py`, `tests/test_r43_results.py` |
+| N-92 | A one-step rule cannot see the use of a calibration. Before the first target reading the offset is independent of both bits, so a reference reading carries no information one step ahead (proof in one line; for the written bit it is a pure cost). With two readings left, the best rule starts with the reference in all nine cases with an offset variance of 1 or more and in none of the nine below. The greedy rule loses 1.3 % to 3.4 % at offset variances 1 and 4; at 16 it stops at once, at a loss of 0.25 where 0.08 to 0.16 is possible. It also fails once where the offset is nearly known: at variance 1/64 and doubled noise it prefers the precise action and loses 17 % with two readings and 25 % with three. | measured on the grid; first sentence exact | as above |
+| N-93 | With three readings the best order is to read first and calibrate afterwards. The best rule starts with the target in all 18 cases, and the best fixed plan is fast, reference, fast in the 15 cases with an offset variance of 1/16 or more. At variance 1 and default noise, starting with the reference costs 2.9 % more. Therefore the two-step rule, which plans for the two readings it sees, is worse than the greedy one there: it loses 1.7 % to 2.9 % for offset variances from 1 upwards and nothing measurable (below 1e-4) up to 1/4. A deeper look-ahead is not a safe replacement for the full depth. | measured on the grid | as above |
+| N-94 | Looking at the data is worth 2 % to 20 % of the loss of the best fixed plan with three readings, most (12 % to 20 %) where the offset is nearly known. With two readings and an offset variance of 1 or more it is worth less than 0.1 %: both readings are then needed, whatever the first one says. | measured on the grid | as above |
+
+**Self-critique.** (1) At most four readings, and three in every figure: the order "read, calibrate, read" says nothing about long
+sessions. (2) One objective (`alpha` = 0.5, price of energy 0.012, no retention price) and one set of three actions; energies, back-action
+and noise are invented. (3) The first version of N-92 said that the greedy rule never starts with a reference reading in any
+model. That was wrong: a reference reading also acts on the bit, and with a strong decay it can pay to erase the
+current bit in order to know it (`tests/test_r43_plan.py` keeps the example). (4) The parameters are taken as known.
+
+Mutants M106–M111 (`hybrid_plan.py`).
+
+Not checked in R43: horizons beyond three on the grid; other objectives and catalogues; planning with unknown parameters; the
+robustness of the best rule against a wrong model.
+
+## 18. A flag decided by the last bit (2026-12-28, found by the simulated math library, repaired)
+
+| ID | Finding | Verdict | Evidence |
+|---|---|---|---|
+| N-95 | The flag `converged` of `likelihood_profile.py` depended on the last bit of `exp` and `log`. Every point of a profile is searched from two starts and the lower value wins (N-44). It also won if it was lower by rounding alone, 1e-12 relative, and then a search that was stuck took the flag from one that had converged. With two simulated math libraries the flags changed at up to 7 points of a profile, in five of the ten profiles of the published table, and one published figure changed with them: the upper plateau of `error:fast` was 0.804, 0.709 or 0.618. Intervals and session counts were the same everywhere. | defect, repaired | `tests/_fuzzy_libm.py`, `docs/PROFILE_LIKELIHOOD.json`, mutant M112 |
+
+**Repair.** Two values within the tolerance of a converged search (1e-10 relative) are the same minimum, and the converged run counts. A stuck value that is
+lower by more still wins and is still reported as stuck. The published table was computed again: 3 of 341 points are flagged instead of 18, every other
+figure agrees with the old table to 1e-9. With the two simulated libraries all ten profiles now give the same figures; the only flag that
+still differs is that of `k01` = 2.275. The three are `k01` = 2.275, `error:precise` = 0.147 and `bias_flip` = 0.381, where the minimum is not attained (N-40).
+
+**Self-critique.** The first version of this finding said that no published figure depended on the flag. That had been checked for one of the ten profiles;
+the check of the other nine refuted it. What the last bit still decides: at a point where both searches are stuck the value itself can differ (`k01` = 2.275: 8e-5 relative).
+Such points are flagged and enter no figure.
+
+## 19. R44 estimating the hybrid model from its readings (2026-12-28, same-family)
+
+`src/atomic_information_lab/hybrid_fit.py`, `scripts/hybrid_fit_campaign.py`, `docs/HYBRID_FIT_PROTOCOL.md`, `docs/HYBRID_FIT_RESULTS.json`. H59 to H68 were
+registered with stated probabilities in `96a924e` (base seed 4420261228); the results file was committed alone in `ee3a4ea`, the direct child of the registration
+(chain `r44`: C1–C5 pass). 64 new base settings at three noise levels, 192 cells, each with 24 sessions of 100 readings, all five parameters unknown and every
+search started from the same guess. The control passed: largest error of the judge 1.1e-4 nats, largest `|z|` of 15 tests 2.72.
+
+| ID | Finding | Verdict | Evidence |
+|---|---|---|---|
+| N-96 | Maximum likelihood with the deterministic filter estimates the hybrid model about as well as the large-sample law says. The loss of 24 sessions is 0.116 nats per fresh session, 1.117 (0.987 to 1.247) times `d / (2N)`; 95 % likelihood-ratio intervals cover in 95.6 % (94.3 % to 97.0 %). The search missed a higher maximum by more than 0.1 nats in one cell of 192. | confirmed as registered (H59, H62, H64) | `docs/HYBRID_FIT_RESULTS.json`, `tests/test_r44_results.py` |
+| N-97 | One Gaussian per value of the bit is enough for estimating, the linear model is not. The estimate of `one-gaussian` costs at most 0.25 nats of the training log-likelihood in 188 of 192 cells, and the square of its lasting bias is at most a two-hundredth of the variance of one session in 188 of 192. Treating the bit as linear-Gaussian noise more than doubles the mean loss (0.284 against 0.116; 55 base settings to 9). | confirmed as registered (H60, H61) | as above |
+| N-98 | A guess used as a prior (`prior_sd` = 2) helps most where the readings say least. It lowers the loss from 0.116 to 0.102 (50 to 14) and halves the squared error of the written bit, from 0.0475 to 0.0217 (47 to 17). Keeping the two parameters of the start fixed at the same guess is no substitute: the loss is then 0.787 (3 to 61). Whether a guess that is wrong by a factor of 7.4 in every parameter still helps is not decided (40 to 24, p = 0.06); its mean loss, 0.107, was not higher. | confirmed as registered (H65, H66, H68); last sentence: H67 not decided | as above |
+| N-99 | The number of sessions can be planned, but not from a guess. Planned from the guess it is within a factor of 2 of the number needed in 54, 64 and 63 of 192 cells (`k01`, `k10`, `bias_drift_var`); planned from the estimate of 8 sessions in 159 of 188, 154 of 178 and 178 of 184. For a standard error of 20 % the median cell needs 33, 32 and 5 sessions, 83 for `bias_prior_var` and 534 for `prior_one`. | measured, no prediction | as above |
+| N-100 | The two rates have an edge in common, a ridge on which both grow without bound and only their ratio is determined. The estimate ran up this ridge in 3 of 192 cells, once to `k01` = 525 for a true 0.28, and the registered module reported it as converged, without naming the rates in `at_edge`. This one estimate refutes H63: the mean square of the errors in units of the planned standard error is 2.761 (-0.815 to 6.338) with it, 0.926 (0.758 to 1.094) without the three cells. Of all 450 planned quantities 94.9 % lie within 1.96 planned standard errors. | H63 refuted as registered; cause found post hoc; defect in the report repaired | as above; `tests/test_r44_fit.py`, mutant M131 |
+
+**Self-critique.** (1) H63 was a mean of squares for an estimator without a finite variance in log coordinates: the pilot runs, 60 cells each, had not shown the ridge, and the
+rule had no protection against it. A share within the planned interval would have been the right measure. (2) One plan of five actions repeated twenty times, one
+guess, `bias_ar` and all noise and back-action values known. (3) Everything here assumes that the readings come from the model. (4) The registered
+test file had a defect that CI found during the run (protocol, *Deviations*). (5) Protocol, code and evaluation come from the same model family.
+
+Mutants M113–M131 (`hybrid_fit.py`).
+
+Not checked in R44: readings from another model than the assumed one (a check for that is the next step); other plans, also those chosen for estimation; more than
+24 sessions; estimating noise and back-action, which the module offers.
+
+## 20. R45 does the estimated model fit its readings? (2026-12-28, same-family)
+
+`src/atomic_information_lab/hybrid_check.py`, `scripts/hybrid_check_campaign.py`, `docs/HYBRID_CHECK_PROTOCOL.md`, `docs/HYBRID_CHECK_RESULTS.json`. H69 to H76 were
+registered with stated probabilities in `38d665d` (base seed 4520261228); the results file was committed alone in `c210f69`, the direct child of the registration
+(chain `r45`: C1–C5 pass). 64 new base settings, 640 cells, each with 24 sessions of 100 readings and all five parameters estimated: 192 right laboratories (three noise
+levels) and seven kinds of wrong ones, four with a wrong value of a parameter that is not estimated, three with an error outside the model. The control passed: with known parameters 13 of 192
+right laboratories were rejected (at most 21 allowed), and no gross error was missed.
+
+| ID | Finding | Verdict | Evidence |
+|---|---|---|---|
+| N-101 | Both checks hold their level at this size. Simulated: 8 of 192 right laboratories rejected at 0.05 (4.2 %, 1.8 % to 8.0 %). Quick: 4 of 192, and 2.85 % (2.19 % to 3.51 %) of the 3648 data sets simulated from right models. | confirmed as registered (H69, H70) | `docs/HYBRID_CHECK_RESULTS.json`, `tests/test_r45_results.py` |
+| N-102 | The simulation buys no power. Quick rejects 270 of 448 wrong laboratories, the bootstrap with a new estimate every time 268, for twenty estimates instead of one; difference per base setting 0.004 (-0.020 to 0.029). | confirmed as registered (H73) | as above |
+| N-103 | Neither half of the check is enough. Without the score tests 80 of 256 wrong assumptions are found instead of 157 (0 base settings to 53), a returning offset in 2 of 64 instead of 47. With the score tests alone 43 of 192 errors outside the parameters instead of 113 (1 to 46), an odd day in 3 of 64 instead of 33. Who suspects nothing but the assumptions does better with the score tests alone: 181 of 256, at 11 of 192 right laboratories (no prediction). | confirmed as registered (H71, H72) | as above |
+| N-104 | Not knowing what is wrong costs a fifth of the power: 157 against 196 of 256 for a likelihood-ratio test that knows the parameter. What is missed costs 0.212 nats per fresh session (0.175 to 0.249), twice the 0.11 that the estimation costs in a right laboratory. | confirmed as registered (H74, H76) | as above |
+| N-105 | The largest score test names the wrong parameter in 136 of 157 cells, but the pooled figure hides that it fails for the back-action (2 of 22). Only ratios of back-actions can be seen when the rates are estimated, whatever the plan. The list `suspects`, added after the run, holds the wrong parameter in 151 of the 153 cells in which it is not empty, with 174 names in all; of 113 errors outside the parameters 17 make an innocent parameter a suspect. | H75 confirmed as registered; cause and repair post hoc | as above; `tests/test_r45_check.py`, mutants M142, M143 |
+| N-106 | The registered module took the slopes of the score tests from difference quotients. The step was too small for a variance estimated at the lower end of its range (35 of 640 cells; figures differed between machines), too large for `bias_ar` (its score test off by up to 0.75, all others but one by at most 0.06), and no step serves a back-action next to rates of zero (rounding instead of a zero). With the derivative carried along in the filter `quick` rejects 271 instead of 270 of 448 wrong laboratories and the same 4 of 192 right ones. | defects found by CI on Windows and by following up a count that was off by one; repaired. The run once more with the corrected module gives the same eight verdicts | `docs/HYBRID_CHECK_PROTOCOL.md`; `tests/test_r45_check.py`, `tests/test_r45_results.py`, mutants M144 to M148 |
+| N-107 | With 80 readings the quick check does not hold its level. Nothing speaks against that of the simulated one, which rejects 31 of 600 right laboratories with 80 to 480 readings. Of 200 right laboratories with 80 readings it rejects 11 at 0.05 and the quick one 22; with 160 readings 8 and 13, with 480 12 and 5. The score tests cause it: alone they reject 37 of 200 with 80 readings. | exploratory, no prediction | `docs/HYBRID_CHECK_SUPPLEMENT.json`, `tests/test_r45_supplement.py` |
+
+**Self-critique.** (1) H75 pooled four kinds although the invariance behind the failure can be read off the model in one line; a rule per kind would have found it out as refuted. (2) The size of the errors was
+chosen so that a knowing test finds most of them; the power says nothing about smaller ones. (3) Limits and probabilities were set after an exploration with
+150 cells of the same design, so eight of eight says that the exploration was representative more than that the theory is deep. (4) One size of data; fewer readings were looked at
+only for right laboratories (N-107), so the power on few readings is not known. (5) Protocol, code and evaluation come from the same model family.
+
+Mutants M132–M148 (`hybrid_check.py`).
+
+Not checked in R45: the power on few readings; whether score tests with another estimate of their variance (second derivatives, or simulated) find more; two errors at once; other plans; plans chosen for the estimation; real laboratories.
+
+## 21. R46 which plan settles the parameters? (2026-12-29, same-family)
+
+`scripts/hybrid_design_campaign.py`, `docs/HYBRID_DESIGN_PROTOCOL.md`, `docs/HYBRID_DESIGN_RESULTS.json`. H77 to H83 were registered with stated probabilities in `d7e5c1a` (base seed 4620261229); the results file was committed alone in
+`9fb06cd`, the direct child of the registration (chain `r46`: C1–C5 pass). 64 new base settings at three noise levels, 192 cells, each with the information of all 51 cycles of five readings and estimates from 24 and 8 sessions for six arms.
+Letters: `f` fast, `p` precise, `r` reference. The control passed: 1 of 128 right laboratories rejected (at most 14 allowed).
+
+| ID | Finding | Verdict | Evidence |
+|---|---|---|---|
+| N-108 | One fixed cycle, `frppr`, does as well for all five parameters as the cycle chosen with the true parameters: 0.98 times its loss (0.84 to 1.14) from 24 sessions. A planner that chooses among these cycles by information has nothing to gain there. | confirmed as registered (H77) | `docs/HYBRID_DESIGN_RESULTS.json`, `tests/test_r46_results.py` |
+| N-109 | The plan matters. A random cycle loses 1.59 (1.31 to 1.91) times as much (45 base settings to 19), `ppppr` 1.78 (1.42 to 2.24) (44 to 20). Half of the random cycles have no reference reading; the others lose 1.32 times as much (1.00 to 1.74). | confirmed as registered (H78, H79); the split is post hoc | as above |
+| N-110 | For the rates alone the mixed cycle has a price: 1.29 times the loss of the cycle chosen for them (1.06 to 1.57), with a limit of 1.5. `ppppr` loses less from 8 sessions (41 to 23) and as much as the chosen one from 24 (1.03, 0.89 to 1.21; no prediction). | H81 refuted, H80 confirmed as registered | as above |
+| N-111 | What settles the rates best tests the assumptions worst. A back-action of `precise` 2.5 times the assumed one is found in 18 of 64 laboratories with `frppr` and in 2 with `ppppr`; a noise variance 1.6 times the assumed one in 53 with either. | confirmed as registered (H82, H83) | as above |
+| N-112 | By information `frppp` needs 1.16 times the sessions of the best cycle for all five parameters and 1.33 times for the rates, `frppr` 1.17 and 1.56. | open: no estimate and no check was made with it | as above |
+
+**Self-critique.** (1) The loss over all five parameters is mostly that of the two start parameters (90 % with `frppr`); "as good for all five" says little about the rates, and H81 shows it. (2) `frppr` was picked before its rival `frppp` had been
+looked at closely; the exploration held the figures. (3) The probabilities of the draft were guesses from the settings on which the cycle had been picked, and up to 0.31 too high against the calculation that replaced them. (4) `chosen_all` rests on 48 simulated sessions
+per cycle; a better choice may exist. (5) Three instruments, cycles of five, sessions of 100 readings, one size of each error. (6) Protocol, code and evaluation come from the same model family.
+
+Not checked in R46: other instruments; plans that are no cycles or change with the readings; the number of sessions against their length; a wrong assumption while estimating; real laboratories.
+
+## 22. Not checked
 
 R6 figures, rounds R1–R7, the literature list of the earlier report, any
 statement about other projects, Python < 3.12.
