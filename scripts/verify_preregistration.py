@@ -4,7 +4,7 @@ Usage:
     python scripts/verify_preregistration.py [--repo DIR] [--chain CHAIN|all] [--head REV]
     python scripts/verify_preregistration.py [--repo DIR] [--prereg COMMIT] [--head REV]   (R29 files)
 
-Chains (R34b, R37 to R42, R44, R45): ``r29`` (default; protocol ``docs/ESTIMATOR_PROTOCOL.md``
+Chains (R34b, R37 to R42, R44 to R46): ``r29`` (default; protocol ``docs/ESTIMATOR_PROTOCOL.md``
 registered in ``1097c2d``), ``r33`` (``docs/PL_FALSIFICATION_PROTOCOL.md``, runner registered in
 ``01048a6``), ``r34`` (``docs/GAUSSIAN_PROTOCOL.md``, registered in ``f1eb353``), ``r37``
 (``docs/HYBRID_PROTOCOL.md``, registered in ``4d37fd3``), ``r38``
@@ -13,8 +13,9 @@ registered in ``1097c2d``), ``r33`` (``docs/PL_FALSIFICATION_PROTOCOL.md``, runn
 (``docs/HYBRID_TRANSFER_PROTOCOL.md``, registered in ``73b049b``), ``r41``
 (``docs/HYBRID_CONTEST_PROTOCOL.md``, registered in ``b9b597c``), ``r42``
 (``docs/HYBRID_MERGE_PROTOCOL.md``, registered in ``9106a62``), ``r44``
-(``docs/HYBRID_FIT_PROTOCOL.md``, registered in ``96a924e``) and ``r45``
-(``docs/HYBRID_CHECK_PROTOCOL.md``, registered in ``38d665d``); ``all`` checks every chain. C5 is
+(``docs/HYBRID_FIT_PROTOCOL.md``, registered in ``96a924e``), ``r45``
+(``docs/HYBRID_CHECK_PROTOCOL.md``, registered in ``38d665d``) and ``r46``
+(``docs/HYBRID_DESIGN_PROTOCOL.md``, registered in ``d7e5c1a``); ``all`` checks every chain. C5 is
 chain-specific; for ``r33`` it is not implemented and listed under ``not_checked`` instead of
 being counted as a pass. Prints a JSON report and exits 0 only if every check passes.
 
@@ -1111,6 +1112,12 @@ CHAINS = {
         "protocol": "docs/HYBRID_CHECK_PROTOCOL.md",
         "results": "docs/HYBRID_CHECK_RESULTS.json",
         "setting": _c5_r45,
+    },
+    "r46": {
+        "prereg": "d7e5c1a16c8a7e9bb68c1332d87b715c7bd97575",
+        "protocol": "docs/HYBRID_DESIGN_PROTOCOL.md",
+        "results": "docs/HYBRID_DESIGN_RESULTS.json",
+        "setting": _c5_r46,
     },
 }
 

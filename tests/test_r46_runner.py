@@ -283,9 +283,21 @@ def test_no_registered_base_setting_was_explored():
     assert r["setting"]["bases"] == hc.draw_bases(dc.PILOT_SEED)[: dc.EXPLORE_BASES]
 
 
+def _same(new, old) -> None:
+    """Equal up to the last digits: another math library rounds ``log`` and ``exp`` differently."""
+    if isinstance(old, dict):
+        assert set(new) == set(old)
+        for key in old:
+            _same(new[key], old[key])
+    elif isinstance(old, float):
+        assert new == pytest.approx(old, rel=1e-9, abs=1e-12)
+    else:
+        assert new == old
+
+
 def test_protocol_quotes_the_exploration_as_stored():
     r, text = _explored(), _frozen()
-    assert dc.describe(copy.deepcopy(r["cells"])) == r["reported"]
+    _same(dc.describe(copy.deepcopy(r["cells"])), r["reported"])
     for arm in dc.ARMS[1:]:
         q = [r["reported"]["losses"][f"{arm}/{n}"]["against_mixed"][w] for n in (24, 8) for w in ("all", "rates")]
         cells = " | ".join(f"{x['mean']:.2f} ({x['low']:.2f} to {x['high']:.2f})" for x in q)

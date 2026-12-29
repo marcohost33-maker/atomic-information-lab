@@ -649,7 +649,7 @@ CLI: `hybrid --plan fast,fast,precise,reference --repeat 50 [--kind discrete|opt
 [--particles N] [--seed S] [--lag L]` simulates one session and filters it. Exact figures carry
 `scope = MODEL_INTERNAL_EXACT_SWITCHING_LINEAR_GAUSSIAN`, particle figures
 `scope = MONTE_CARLO_ESTIMATE_SWITCHING_LINEAR_GAUSSIAN`. Not covered here: planning (which reading
-to take next; added in R43, below), estimating the parameters of the hybrid model (R44, below), checking whether the estimated model fits (R45, below), and any other
+to take next; added in R43, below), estimating the parameters of the hybrid model (R44, below), checking whether the estimated model fits (R45, below), choosing the plan for an estimate (R46, below), and any other
 smoother for the written bit than the fixed lag.
 
 ### The hybrid line across a parameter region: a blind follow-up (R38, pre-registered)
@@ -1106,6 +1106,27 @@ chain `r45`): 24 sessions of 100 readings, five estimated parameters, right labo
 **What follows for use.** Run `python -m atomic_information_lab hybrid-check --sessions FILE` before you quote an estimate. With fewer than some 200 readings add
 `--replicates 99`: of 200 right laboratories with 80 readings the quick check rejects 22, the simulated one 11 (exploratory, `docs/HYBRID_CHECK_SUPPLEMENT.json`). The command says so itself.
 
+### Which plan settles the parameters? (R46, pre-registered)
+
+R44 and R45 estimated with plans drawn at random. The best plan depends on the parameters it is meant to find, so the simplest rival came first: one fixed cycle of five readings for everybody, against the cycle of somebody who
+knows the true parameters, chosen from all 51 by Fisher information. Seven predictions with stated probabilities were registered in `d7e5c1a` (`docs/HYBRID_DESIGN_PROTOCOL.md`; seed 4620261229; chain `r46`; 64 new base settings, three
+noise levels, sessions of 100 readings). **Six are confirmed, one is refuted (H81).** Squared error relative to the fixed cycle fast, reference, precise, precise, reference (95 % interval):
+
+| Cycle | All five parameters, 24 sessions | Rates only, 24 sessions | All five, 8 sessions | Rates only, 8 sessions |
+|---|---|---|---|---|
+| chosen with the true parameters, for all five | 1.02 (0.88 to 1.19) | 1.03 (0.85 to 1.26) | 1.00 (0.87 to 1.14) | 1.04 (0.84 to 1.28) |
+| chosen with the true parameters, for the rates | 1.76 (1.38 to 2.25) | 0.78 (0.64 to 0.95) | 1.25 (1.07 to 1.46) | 0.71 (0.60 to 0.84) |
+| four times precise, then reference | 1.78 (1.42 to 2.24) | 0.80 (0.65 to 1.00) | 1.24 (1.06 to 1.44) | 0.75 (0.62 to 0.90) |
+| drawn at random | 1.59 (1.31 to 1.91) | 1.41 (1.11 to 1.78) | 1.17 (0.97 to 1.41) | 1.18 (0.90 to 1.54) |
+
+* **Nothing to gain from a planner here** (H77). For all five parameters the fixed cycle does as well as the one chosen with the truth: 0.98 times its loss (0.84 to 1.14).
+* **For the rates alone the mixed cycle has a price** (H80, H81). It loses 1.29 times as much as the cycle chosen for them (1.06 to 1.57); the limit was 1.5. Four times precise, then reference, is as good as the chosen one.
+* **The sharp cycle is nearly blind to a wrong back-action** (H82, H83). If that of `precise` is 2.5 times the assumed one, the check of R45 finds it in 18 of 64 laboratories with the mixed cycle and in 2 with the sharp one.
+  A noise variance 1.6 times the assumed one is found in 53 of 64 with either.
+
+**What follows for use.** Measure in the cycle `fast,reference,precise,precise,reference`. Take `precise,precise,precise,precise,reference` if you want the rates only and trust your figures for the back-action. All of this holds for the three instruments
+of the default model; with others, compare cycles with `session_information`. Half of the random cycles had no reference reading, and part of their loss comes from that.
+
 ## How it is verified
 
 * **Independent oracle** (`tests/_oracle.py`, no import of the package):
@@ -1256,6 +1277,8 @@ chain `r45`): 24 sessions of 100 readings, five estimated parameters, right labo
 * **Checking the fit** (R45, `tests/test_r45_check.py`, `tests/test_r45_runner.py`, `tests/test_r45_results.py`): normal scores against the innovations of one
   multivariate normal density, score tests against likelihood-ratio tests that estimate the parameter in question, their slopes against difference quotients in 120 digits, the level where it is exact; every verdict of the
   registered run from separate code committed before it, altered results as negative controls. Mutants M132–M148.
+* **Choosing the plan** (R46, `tests/test_r46_runner.py`, `tests/test_r46_results.py`): the information behind the choice against the public function, which computes it from another likelihood; every verdict of the
+  registered run from separate code committed before it, one estimate and one check recomputed from their streams, altered results as negative controls. No new library code, so no new mutants.
 * **Restartable runs** (`scripts/run_journal.py`, `tests/test_run_journal.py`; for registered runs after
   R41, whose first attempt was lost to a restart of the machine): a run killed between units, inside the
   last line of its journal or after a worker's error ends with the result of the uninterrupted run, bit
@@ -1381,8 +1404,9 @@ From section 13.1 of the R1–R12 report (2026-10-18):
 | R14 / P1 | RBPF/SMC for long sequences; session-paired preregistration | **done, model-internal** (`hybrid.py`: exact mixture filter as short-sequence reference with its own oracle, three Rao-Blackwellised particle filters; `paired.py`: session-paired intervals, Holm, predictive check; campaigns H1–H16 pre-registered, all confirmed, none blind; chain `r37`; findings N-54–N-61; same-family; automated cross-family code review of pull request #11 by Codex at `d38da23`: no findings -- a review of the diff, not of the statistics). **Blind follow-up R38**: twelve settings drawn by rule, H17–H29 pre-registered with stated probabilities, nine confirmed, four refuted (the discrete filter's advantage at comparable cost is not uniform and reverses in one setting); chain `r38`; findings N-62–N-68; same-family. **Noise ladder R39**: eight new settings at five noise levels, H30–H41 pre-registered with stated probabilities and thresholds fitted on the settings of R38, twelve confirmed (noise alone reverses the order at comparable cost in most settings; the filter's own effective number of components tells the side); chain `r39`; findings N-69–N-74; same-family; partial cross-family review of protocol and results (2026-12-09): no verdict changed, one restriction on what the verdicts against the reference may be generalised to (NR-01). **Transfer test R40**: twenty new base settings (ten outside the region of R38) at six noise levels, `N` = 32 and 128, Brier scores against the simulated bit with a positive control, the base setting as the unit (exact sign-flip tests); H42–H47 pre-registered with stated probabilities, six confirmed (the rule of R39 transfers pooled over base settings and beats the noise level alone narrowly; two decided cells contradict it; not shown stratum by stratum outside the region); chain `r40`; findings N-75–N-79; same-family. **Contest R41**: 64 new base settings outside the region of R38, evaluated only where rule and noise level disagree or the rule is suspected to fail, exact sign tests; H48–H51 pre-registered with stated probabilities, three confirmed, one refuted (the rule beats every cut-off on the noise level from that of R40 upwards; close to its threshold it is not shown to be right); chain `r41`; findings N-80–N-84; same-family. **Merging R42**: a deterministic filter with an error bound (`hybrid_merge.py`) against the best sampled filters on 64 new base settings; H52–H58 pre-registered with stated probabilities, six confirmed, one undecided (more accurate by about six orders of magnitude in the squared error, and faster; even a textbook filter beats the sampled ones in the mean); chain `r42`; findings N-85–N-90; same-family |
 | R37 / P2 | Planning with STOP in the hybrid model | **done for at most four readings, model-internal** (`hybrid_plan.py`, R43: numerical dynamic programming, 54 cases on two grids; findings N-91–N-94; same-family) |
 | R43 / next | Estimating the parameters of the hybrid model from readings, with the deterministic likelihood of `merged_filter` | **done, model-internal** (`hybrid_fit.py`, R44: maximum likelihood or a prior around a guess, intervals, number of sessions; H59–H68 pre-registered with stated probabilities, eight confirmed, one undecided, one refuted; chain `r44`; findings N-96–N-100; same-family) |
-| R44 / next | Does the estimated model fit the readings at all? A check that allows for the estimation | **done, model-internal** (`hybrid_check.py`, R45: seven measures of misfit with score tests of every assumption, quick or simulated; H69–H76 pre-registered with stated probabilities, eight confirmed; chain `r45`; findings N-101–N-106; same-family) |
-| next | Choose the plan for the estimation: which order of instruments settles the parameters, and tests the assumptions, with the fewest sessions? | open |
+| R44 / next | Does the estimated model fit the readings at all? A check that allows for the estimation | **done, model-internal** (`hybrid_check.py`, R45: seven measures of misfit with score tests of every assumption, quick or simulated; H69–H76 pre-registered with stated probabilities, eight confirmed; chain `r45`; findings N-101–N-107; same-family) |
+| R45 / next | Choose the plan for the estimation: which order of instruments settles the parameters, and tests the assumptions, with the fewest sessions? | **done, model-internal** (R46: a fixed cycle against the one chosen with the true parameters; H77–H83 pre-registered with stated probabilities, six confirmed, one refuted; chain `r46`; findings N-108–N-112; same-family) |
+| next | Is there one cycle for both purposes? `fast,reference,precise,precise,precise` looks better for the rates and as good for the rest by information, but was never used for an estimate or a check (N-112) | open |
 | R15 / P2 | Laboratory integration (STM/AFM raw data); Hexa-NTK / CodeFactory adapters | open, outside this repository |
 
 ## History
@@ -1402,6 +1426,7 @@ R41 evaluates only the cells where that rule and the noise level disagree, or wh
 R42 asks what the five rounds before it had left out, whether this model needs sampling at all, and finds that it does not.
 R43 plans in the hybrid model instead of only filtering. R44 estimates its parameters, which every round before had taken as known.
 R45 asks whether the estimated model fits the readings at all, which R44 had taken for granted.
+R46 asks in which order the instruments should be used for that, and finds that one fixed cycle does as well as a choice made with the truth, except for the rates alone.
 
 ## License and citation
 

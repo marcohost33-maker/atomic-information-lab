@@ -985,7 +985,27 @@ Mutants M132–M148 (`hybrid_check.py`).
 
 Not checked in R45: the power on few readings; whether score tests with another estimate of their variance (second derivatives, or simulated) find more; two errors at once; other plans; plans chosen for the estimation; real laboratories.
 
-## 21. Not checked
+## 21. R46 which plan settles the parameters? (2026-12-29, same-family)
+
+`scripts/hybrid_design_campaign.py`, `docs/HYBRID_DESIGN_PROTOCOL.md`, `docs/HYBRID_DESIGN_RESULTS.json`. H77 to H83 were registered with stated probabilities in `d7e5c1a` (base seed 4620261229); the results file was committed alone in
+`9fb06cd`, the direct child of the registration (chain `r46`: C1–C5 pass). 64 new base settings at three noise levels, 192 cells, each with the information of all 51 cycles of five readings and estimates from 24 and 8 sessions for six arms.
+Letters: `f` fast, `p` precise, `r` reference. The control passed: 1 of 128 right laboratories rejected (at most 14 allowed).
+
+| ID | Finding | Verdict | Evidence |
+|---|---|---|---|
+| N-108 | One fixed cycle, `frppr`, does as well for all five parameters as the cycle chosen with the true parameters: 0.98 times its loss (0.84 to 1.14) from 24 sessions. A planner that chooses among these cycles by information has nothing to gain there. | confirmed as registered (H77) | `docs/HYBRID_DESIGN_RESULTS.json`, `tests/test_r46_results.py` |
+| N-109 | The plan matters. A random cycle loses 1.59 (1.31 to 1.91) times as much (45 base settings to 19), `ppppr` 1.78 (1.42 to 2.24) (44 to 20). Half of the random cycles have no reference reading; the others lose 1.32 times as much (1.00 to 1.74). | confirmed as registered (H78, H79); the split is post hoc | as above |
+| N-110 | For the rates alone the mixed cycle has a price: 1.29 times the loss of the cycle chosen for them (1.06 to 1.57), with a limit of 1.5. `ppppr` loses less from 8 sessions (41 to 23) and as much as the chosen one from 24 (1.03, 0.89 to 1.21; no prediction). | H81 refuted, H80 confirmed as registered | as above |
+| N-111 | What settles the rates best tests the assumptions worst. A back-action of `precise` 2.5 times the assumed one is found in 18 of 64 laboratories with `frppr` and in 2 with `ppppr`; a noise variance 1.6 times the assumed one in 53 with either. | confirmed as registered (H82, H83) | as above |
+| N-112 | By information `frppp` needs 1.16 times the sessions of the best cycle for all five parameters and 1.33 times for the rates, `frppr` 1.17 and 1.56. | open: no estimate and no check was made with it | as above |
+
+**Self-critique.** (1) The loss over all five parameters is mostly that of the two start parameters (90 % with `frppr`); "as good for all five" says little about the rates, and H81 shows it. (2) `frppr` was picked before its rival `frppp` had been
+looked at closely; the exploration held the figures. (3) The probabilities of the draft were guesses from the settings on which the cycle had been picked, and up to 0.31 too high against the calculation that replaced them. (4) `chosen_all` rests on 48 simulated sessions
+per cycle; a better choice may exist. (5) Three instruments, cycles of five, sessions of 100 readings, one size of each error. (6) Protocol, code and evaluation come from the same model family.
+
+Not checked in R46: other instruments; plans that are no cycles or change with the readings; the number of sessions against their length; a wrong assumption while estimating; real laboratories.
+
+## 22. Not checked
 
 R6 figures, rounds R1–R7, the literature list of the earlier report, any
 statement about other projects, Python < 3.12.

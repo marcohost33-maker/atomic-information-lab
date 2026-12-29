@@ -183,8 +183,46 @@ was changed after the rehearsal; in the runner only the stated probabilities wer
 
 ## Deviations
 
-None so far.
+None in the run. One test in `tests/test_r46_runner.py` compared the figures of the exploration bit for bit and failed with another math library; it was repaired after the results had been committed.
 
-## Outcome
+## Outcome (appended 2026-12-29, after the run; the rules above are unchanged)
 
-Not run yet.
+Run at the registration commit `d7e5c1a` in a clean worktree, 2026-12-29T03:01Z to 03:37Z (36 minutes on four cores); results committed alone in `9fb06cd`. The control passed: the check rejected 1 of 128 right
+laboratories, and with 8 sessions instead of 24 the loss of `mixed` is 3.19 times as large (2.59 to 3.92).
+
+| ID | Stated | Verdict | Result |
+|---|---|---|---|
+| H77 | 0.64 | CONFIRMED | ratio 0.98 (0.84 to 1.14) |
+| H78 | 0.66 | CONFIRMED | 45 to 19, p = 0.0016 |
+| H79 | 0.74 | CONFIRMED | 44 to 20, p = 0.0037 |
+| H80 | 0.60 | CONFIRMED | 41 to 23, p = 0.033 |
+| H81 | 0.72 | REFUTED | ratio 1.29 (1.06 to 1.57) |
+| H82 | 0.97 | CONFIRMED | 17 to 1, p = 0.00014; 18 against 2 of 64 found |
+| H83 | 0.70 | CONFIRMED | 0.000 (-0.062 to 0.062); 53 against 53 of 64 found |
+
+The stated probabilities expected 5.03 confirmations of seven; there are 6. Their Brier score is 0.155 (0.190 would be expected if they were exactly right).
+
+Loss relative to that of `mixed`, with 95 % intervals over the base settings:
+
+| arm | `all`, 24 sessions | `rates`, 24 | `all`, 8 | `rates`, 8 |
+|---|---|---|---|---|
+| `other` | 1.03 (0.90 to 1.19) | 1.20 (0.94 to 1.53) | 1.08 (0.94 to 1.24) | 1.17 (0.96 to 1.43) |
+| `sharp` | 1.78 (1.42 to 2.24) | 0.80 (0.65 to 1.00) | 1.24 (1.06 to 1.44) | 0.75 (0.62 to 0.90) |
+| `random` | 1.59 (1.31 to 1.91) | 1.41 (1.11 to 1.78) | 1.17 (0.97 to 1.41) | 1.18 (0.90 to 1.54) |
+| `chosen_all` | 1.02 (0.88 to 1.19) | 1.03 (0.85 to 1.26) | 1.00 (0.87 to 1.14) | 1.04 (0.84 to 1.28) |
+| `chosen_rates` | 1.76 (1.38 to 2.25) | 0.78 (0.64 to 0.95) | 1.25 (1.07 to 1.46) | 0.71 (0.60 to 0.84) |
+
+**H81 is refuted.** Whoever wants the rates only pays for `mixed` with a loss 1.29 times that of `chosen_rates`, and an interval that ends at 1.57 instead of 1.5. `sharp`, a fixed cycle as well, loses 1.03 times (0.89 to 1.21) as much as
+`chosen_rates` (no prediction).
+
+What the verdicts do not say (figures computed after the run, no prediction):
+
+* **`all` is mostly about the start.** With `mixed` and 24 sessions the mean squared errors are 0.045, 0.047 and 0.182 for the three parameters of `rates`, 1.624 for `prior_one` and 0.823 for `bias_prior_var`: the last two make up
+  90 % of the loss. `sharp` loses through `prior_one` (3.294).
+* **Half of the random cycles have no reference reading.** That is how the base settings are drawn. There `random` loses 1.90 times as much as `mixed` (1.49 to 2.43), in the other half 1.32 times
+  (1.00 to 1.74). Part of what H78 shows is the use of a reference at all.
+* **H81 differs between halves of the settings.** The ratio is 1.58 (1.22 to 2.04) in the 32 settings whose random cycle has a reference reading, and 1.05 (0.79 to 1.40) in the other 32. That cycle enters neither
+  arm, so the difference has no known cause and may be chance.
+* **`chosen_all` is not the best cycle there is.** It is chosen from 48 simulated sessions per cycle and by a large-sample figure. It names 42 different cycles in 192 cells, `mixed` in 6. By that figure `mixed` needs 1.17 times
+  the sessions of the best cycle; that is too high, because the smallest of 51 noisy figures is too small. In real estimates the ratio is 0.98.
+* **A rival never tried.** By the same figure `frppp` needs 1.16 times the sessions of the best cycle for all five parameters and 1.33 times for the rates; `mixed` needs 1.17 and 1.56. No estimate and no check was made with it.

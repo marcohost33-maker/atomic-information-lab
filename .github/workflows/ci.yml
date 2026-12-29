@@ -48,7 +48,7 @@ jobs:
         # in one process; the job below runs all tests in one fixed order, where a dependence between them shows.
         run: python -m pytest -q -n 4 --dist loadfile
       - name: Pre-registration chain (git history)
-        # every registered chain (R29, R33, R34, R37 to R42, R44, R45); fails closed on a squashed or rewritten history
+        # every registered chain (R29, R33, R34, R37 to R42, R44 to R46); fails closed on a squashed or rewritten history
         run: python scripts/verify_preregistration.py --chain all > "$RUNNER_TEMP/prereg.json" || { cat "$RUNNER_TEMP/prereg.json"; exit 1; }
       - name: CLI smoke test (installed package)
         run: |

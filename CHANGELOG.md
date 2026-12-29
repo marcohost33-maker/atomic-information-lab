@@ -27,6 +27,11 @@ Changelog; versioning: SemVer.
 - Command-line tests, `verify_preregistration.py` and `mutation_probe.py` no longer hand their standard input to child
   processes; an invalid handle there stops them on Windows (WinError 6).
 
+### Added -- R46: which plan settles the parameters, pre-registered
+- `scripts/hybrid_design_campaign.py`, `docs/HYBRID_DESIGN_PROTOCOL.md`, `docs/HYBRID_DESIGN_EXPLORATION.json`, `docs/HYBRID_DESIGN_RESULTS.json`, chain `r46`: H77 to H83, six confirmed, H81
+  refuted. Findings N-108 to N-112 (FINDINGS section 21). The README recommends a fixed cycle for estimates; no library code was added.
+- Tests: `tests/test_r46_runner.py`, `tests/test_r46_results.py`.
+
 ### Added -- R45: does the estimated hybrid model fit its readings, pre-registered
 - `hybrid_check.py`: `check_hybrid` (six measures of the normal scores and a score test of every parameter not estimated; quick, or with `replicates` a
   parametric bootstrap that estimates anew every time) and `predictive_scores`. CLI `hybrid-check --sessions FILE`.

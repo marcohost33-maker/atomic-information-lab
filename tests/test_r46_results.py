@@ -26,10 +26,8 @@ import pytest
 ROOT = Path(__file__).resolve().parents[1]
 PROTOCOL = "docs/HYBRID_DESIGN_PROTOCOL.md"
 RESULTS = "docs/HYBRID_DESIGN_RESULTS.json"
-REGISTRATION = "0" * 40
-RESULTS_COMMIT = "0" * 40
-if not (ROOT / RESULTS).exists():
-    pytest.skip("the registered run has not produced its results yet", allow_module_level=True)
+REGISTRATION = "d7e5c1a16c8a7e9bb68c1332d87b715c7bd97575"
+RESULTS_COMMIT = "9fb06cd3c0905dfcb20667262378d399c061e824"
 
 SEED = 4620261229
 FIVE = ("k01", "k10", "prior_one", "bias_prior_var", "bias_drift_var")
@@ -256,3 +254,91 @@ def test_every_change_of_the_setting_fails_c5(name):
     r = _stored()
     BREAKS[name](r)
     assert not _c5(r)
+
+
+# ------------------------------------------------------------- what the texts say about the file
+def _text(path: str) -> str:
+    return " ".join((ROOT / path).read_text(encoding="utf-8").split())
+
+
+def _outcome() -> str:
+    return " ".join((ROOT / PROTOCOL).read_text(encoding="utf-8").split("## Outcome", 1)[1].split())
+
+
+def _ratio(cells: list[dict], over: str, under: str, sessions: int, names) -> str:
+    return "{:.2f} ({:.2f} to {:.2f})".format(
+        *(exp(v) for v in _interval(_logs(cells, (over, sessions), (under, sessions), names)))
+    )
+
+
+def test_the_table_of_the_verdicts():
+    r, text = _stored(), _outcome()
+    own = evaluate(r)
+    for h, (verdict, x) in own.items():
+        said = {
+            "H77": "ratio {:.2f} ({:.2f} to {:.2f})",
+            "H81": "ratio {:.2f} ({:.2f} to {:.2f})",
+            "H83": "{:.3f} ({:.3f} to {:.3f}); 53 against 53 of 64 found",
+            "H82": "{} to {}, p = {:.2g}; 18 against 2 of 64 found",
+        }.get(h, "{} to {}, p = {:.2g}")
+        line = f"| {h} | {r['predictions'][h]['stated_probability']:.2f} | {verdict} | {said.format(*x)} |"
+        assert line in text, line
+    cells = r["cells"]
+    found = {k: sum(_found(cells, k)) for k in ("backaction/mixed", "backaction/sharp", "noise/mixed", "noise/sharp")}
+    assert list(found.values()) == [18, 2, 53, 53]
+    assert sum(_found(cells, "right/mixed")) + sum(_found(cells, "right/sharp")) == 1
+    f = r["forecast"]
+    assert (round(f["expected"], 2), f["confirmed"], round(f["brier"], 3)) == (5.03, 6, 0.155)
+    assert "expected 5.03 confirmations of seven; there are 6. Their Brier score is 0.155" in text
+
+
+def test_the_table_of_the_arms_in_protocol_and_readme():
+    cells, protocol, readme = _stored()["cells"], _outcome(), _text("README.md")
+    rows = {
+        "chosen_all": "chosen with the true parameters, for all five",
+        "chosen_rates": "chosen with the true parameters, for the rates",
+        "sharp": "four times precise, then reference",
+        "random": "drawn at random",
+    }
+    for arm in ARMS[1:]:
+        line = " | ".join(_ratio(cells, arm, "mixed", n, names) for n in (24, 8) for names in (FIVE, RATES))
+        assert f"| `{arm}` | {line} |" in protocol
+        assert arm == "other" or f"| {rows[arm]} | {line} |" in readme
+
+
+def test_figures_computed_after_the_run():
+    r, text = _stored(), _outcome()
+    cells, findings = r["cells"], _text("docs/FINDINGS.md")
+    square = {n: fsum(min(9.0, c["fits"]["mixed/24"]["errors"][n] ** 2) for c in cells) / 192 for n in FIVE}
+    assert [round(square[n], 3) for n in FIVE] == [0.045, 0.047, 1.624, 0.823, 0.182]
+    start = (square["prior_one"] + square["bias_prior_var"]) / fsum(square.values())
+    assert round(start, 2) == 0.90 and "90 % of the loss" in text and "(90 % with `frppr`)" in findings
+    with_reference = {b["index"] for b in r["setting"]["bases"] if "reference" in b["long_cycle"]}
+    assert len(with_reference) == 32
+    inside = [c for c in cells if c["base"] in with_reference]
+    others = [c for c in cells if c["base"] not in with_reference]
+    assert _ratio(others, "random", "mixed", 24, FIVE) == "1.90 (1.49 to 2.43)"
+    assert _ratio(inside, "random", "mixed", 24, FIVE) == "1.32 (1.00 to 1.74)"
+    assert _ratio(inside, "mixed", "chosen_rates", 24, RATES) == "1.58 (1.22 to 2.04)"
+    assert _ratio(others, "mixed", "chosen_rates", 24, RATES) == "1.05 (0.79 to 1.40)"
+    assert _ratio(cells, "sharp", "chosen_rates", 24, RATES) == "1.03 (0.89 to 1.21)"
+    for figure in ("1.90 times", "(1.49 to 2.43)", "(1.00 to 1.74)", "1.58 (1.22 to 2.04)", "1.05 (0.79 to 1.40)"):
+        assert figure in text, figure
+    plans = [c["plans"]["chosen_all"] for c in cells]
+    assert (len(set(plans)), plans.count("frppr")) == (42, 6)
+    assert "42 different cycles in 192 cells, `mixed` in 6" in text
+
+
+def test_planned_sessions_of_the_two_rivals():
+    cells, texts = _stored()["cells"], (_outcome(), _text("docs/FINDINGS.md"))
+
+    def planned(cycle: str, what: str) -> str:
+        logs = [
+            log(c["information"][cycle][what] / min(v[what] for v in c["information"].values() if v[what] is not None))
+            for c in cells
+        ]
+        return f"{exp(fsum(logs) / len(logs)):.2f}"
+
+    got = [planned(c, w) for c in ("frppp", "frppr") for w in ("all", "rates")]
+    assert got == ["1.16", "1.33", "1.17", "1.56"]
+    assert all("1.16 times the sessions of the best cycle" in t and "1.17 and 1.56" in t for t in texts)
