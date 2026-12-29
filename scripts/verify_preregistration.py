@@ -905,6 +905,101 @@ def _c5_r45(proto_pre: str | None, results_text: str | None) -> dict:
     }
 
 
+R46_ROWS = {
+    "base_seed": ("base seed", int),
+    "bases": ("base settings", int),
+    "levels": ("noise levels", _levels),
+    "readings": ("readings per session", int),
+    "many": ("sessions for an estimate", int),
+    "few": ("sessions for the small estimate", int),
+    "information": ("sessions behind the information", int),
+    "cut": ("largest error that counts", float),
+    "backaction": ("factor on the back-action of precise", float),
+    "noise": ("factor on the noise of precise", float),
+    "design_digest": ("design digest", str),
+}
+R46_FIXED = {"mixed": "frppr", "other": "frfrp", "sharp": "ppppr"}
+
+
+def r46_protocol_setting(text: str) -> dict:
+    """Seed, base settings, levels, session counts, the sizes of the errors and the digest of the R46 protocol."""
+    return _setting_rows(text, R46_ROWS)
+
+
+def _r46_best(cell: dict, what: str) -> str:
+    """The cycle with the smallest variance, found again from the recorded ones."""
+    known = {c: v[what] for c, v in cell["information"].items() if v[what] is not None}
+    return min(sorted(known), key=known.__getitem__)
+
+
+def r46_results_setting(results: dict) -> dict:
+    """The R46 quantities as recorded, the digest recomputed, and what each cell ran."""
+    st, cells = results["setting"], results["cells"]
+    bases = st["bases"]
+    design = {"levels": R44_SIX_LEVELS, "bases": bases}
+    recomputed = hashlib.sha256(json.dumps(design, sort_keys=True, separators=(",", ":")).encode()).hexdigest()
+    drawn = {b["index"]: b for b in bases}
+    names = ("k01", "k10", "prior_one", "bias_prior_var", "bias_drift_var")
+    return {
+        "base_seed": st["base_seed"],
+        "bases": len(bases),
+        **{k: st[k] for k in ("levels", "readings", "many", "few", "information", "cut", "design_digest")},
+        "backaction": st["wrong"]["backaction"][1],
+        "noise": st["wrong"]["noise"][1],
+        "recomputed_digest": recomputed,
+        "ran": sorted([c["base"], c["noise_factor"], bool(c["checks"])] for c in cells),
+        "ran_fits": sorted({tuple(sorted(c["fits"])) for c in cells}),
+        "ran_checks": sorted({tuple(sorted(c["checks"])) for c in cells if c["checks"]}),
+        "cycles": sorted({len(c["information"]) for c in cells}),
+        "truth_is_the_base_setting": all(c["truth"] == {n: drawn[c["base"]][n] for n in names} for c in cells),
+        "plans_follow_the_rule": all(
+            c["plans"]
+            == {
+                **R46_FIXED,
+                "random": "".join(a[0] for a in drawn[c["base"]]["long_cycle"]),
+                "chosen_all": _r46_best(c, "all"),
+                "chosen_rates": _r46_best(c, "rates"),
+            }
+            for c in cells
+        ),
+        "wrong": [st["wrong"]["backaction"][0], st["wrong"]["noise"][0]],
+        "free": st["free"],
+        "guess": st["guess"],
+        "test_levels": [st["alpha"], st["level"]],
+        "dirty": results["provenance"]["dirty"],
+        "strata": sorted({b["stratum"] for b in bases}),
+        "forecasts": {hid: p["stated_probability"] for hid, p in sorted(results["predictions"].items())},
+    }
+
+
+def _c5_r46(proto_pre: str | None, results_text: str | None) -> dict:
+    want = r46_protocol_setting(proto_pre or "")
+    got = r46_results_setting(json.loads(results_text or "{}"))
+    levels = want["levels"]
+    ran = [[i, x, k == i % len(levels)] for i in range(want["bases"]) for k, x in enumerate(levels)]
+    arms = (*R46_FIXED, "random", "chosen_all", "chosen_rates")
+    return {
+        "pass": all(got[k] == v for k, v in want.items())
+        and got["recomputed_digest"] == want["design_digest"]
+        and got["ran"] == sorted(ran)
+        and got["ran_fits"] == [tuple(sorted(f"{a}/{n}" for a in arms for n in (want["many"], want["few"])))]
+        and got["ran_checks"]
+        == [tuple(sorted(f"{k}/{a}" for k in ("right", "backaction", "noise") for a in ("mixed", "sharp")))]
+        and got["cycles"] == [51]
+        and got["truth_is_the_base_setting"]
+        and got["plans_follow_the_rule"]
+        and got["wrong"] == ["backaction:precise", "noise:precise"]
+        and got["free"] == ["k01", "k10", "prior_one", "bias_prior_var", "bias_drift_var"]
+        and list(got["guess"].values()) == [0.07, 0.045, 0.5, 0.25, 0.01]
+        and got["test_levels"] == [0.05, 0.05]
+        and got["dirty"] is False
+        and got["strata"] == ["outside"]
+        and got["forecasts"] == _forecasts(proto_pre or "", [f"H{i}" for i in range(77, 84)]),
+        "protocol": want,
+        "results": got,
+    }
+
+
 def _c5_r39(proto_pre: str | None, results_text: str | None) -> dict:
     want = r39_protocol_setting(proto_pre or "")
     got = r39_results_setting(json.loads(results_text or "{}"))

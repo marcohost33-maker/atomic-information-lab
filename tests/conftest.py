@@ -27,6 +27,7 @@ _CONSTANT = re.compile(r"_*[A-Z][A-Z0-9_]*")
 _BEFORE = pytest.StashKey[dict]()
 ALLOWED = (
     "the path of the discrete filter depends on the last bit",  # not on Windows
+    "the registered run has not produced its results yet",  # R46, until its outcome is committed
 )
 
 
