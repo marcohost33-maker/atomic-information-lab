@@ -530,7 +530,7 @@ def _hybrid_check(args) -> dict:
     if free and not args.replicates and sum(len(ys) for _, ys in sessions) < 200:
         out["note"] = (
             "with so few readings the quick check rejects right models too often "
-            "(21 of 200 with 80 readings at level 0.05); use --replicates 99"
+            "(22 of 200 with 80 readings at level 0.05); use --replicates 99"
         )
     return out
 

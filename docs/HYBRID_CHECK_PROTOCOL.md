@@ -296,7 +296,38 @@ The module now carries the derivative along in the filter. For all twelve parame
 derivative is less than 1e-8 of the terms it is summed from counts as without effect: what is left there is rounding. On 24 random models from all over the ranges the score tests agree with the same
 tests computed in 120 digits throughout. The
 score tests of all 640 cells were computed again with it: `quick` rejects one cell more, a returning offset (base setting 1, p = 0.032 instead of 0.061), so 271 of 448 wrong laboratories instead
-of 270, and still 4 of 192 right ones. The simulated data sets behind H69, H70 and H73 are being computed again. The results file is unchanged, and the verdicts above are those of the registered module.
+of 270, and still 4 of 192 right ones. The results file is unchanged, and the verdicts above are those of the registered module.
+
+**The run once more** (`scripts/hybrid_check_supplement.py`, `docs/HYBRID_CHECK_SUPPLEMENT.json`; post hoc). All 640 cells with the corrected module, the same readings and the same simulated data sets. `simulated` decides
+differently in 0 cells, `quick` in 1. The rules of this protocol give the same eight verdicts:
+
+| ID | Registered | Figures | Corrected module | Figures |
+|---|---|---|---|---|
+| H69 | CONFIRMED | 8 of 192 | CONFIRMED | 8 of 192 |
+| H70 | CONFIRMED | 0.0285 (0.0219 to 0.0351) | CONFIRMED | 0.0285 (0.0219 to 0.0351) |
+| H71 | CONFIRMED | 53 to 0 | CONFIRMED | 53 to 0 |
+| H72 | CONFIRMED | 46 to 1 | CONFIRMED | 46 to 1 |
+| H73 | CONFIRMED | 0.004 (-0.020 to 0.029) | CONFIRMED | 0.007 (-0.017 to 0.030) |
+| H74 | CONFIRMED | 157 against 196 | CONFIRMED | 158 against 196 |
+| H75 | CONFIRMED | 136 of 157 | CONFIRMED | 147 of 158 |
+| H76 | CONFIRMED | 0.212 (0.175 to 0.249) | CONFIRMED | 0.211 (0.174 to 0.248) |
+
+147 of 158 in H75 is partly chance. In 13 cells with a wrong back-action the score tests of two back-actions have the same size, as explained above, and the last digit decides which one counts as the
+largest. Depending on that it is 137 to 150 of 158; the lower end, 80.4 to 91.6 %, confirms the prediction as well.
+
+**Few readings, exploratory** (same files; no prediction). The 200 right laboratories of the exploration (seed 900052) once more, now also with the simulated check (19 data sets). Rejected at 0.05, with 95 %
+intervals:
+
+| Readings | Sessions | `quick` | `simulated` | `scores_only` | An estimate at an edge |
+|---|---|---|---|---|---|
+| 80 | 4 | 22 (7.0 to 16.2 %) | 11 (2.8 to 9.6 %) | 37 (13.4 to 24.6 %) | 170 |
+| 160 | 8 | 13 (3.5 to 10.9 %) | 8 (1.7 to 7.7 %) | 24 (7.8 to 17.3 %) | 135 |
+| 480 | 24 | 5 (0.8 to 5.7 %) | 12 (3.1 to 10.2 %) | 9 (2.1 to 8.4 %) | 72 |
+| 800 | 8 | 6 (1.1 to 6.4 %) |  | 13 (3.5 to 10.9 %) | 80 |
+
+No size speaks against the level of the simulated check: every interval contains 5 %. The quick one rejects too often on few readings because of the score tests, whose variance is taken from products of first
+derivatives. That form is known for its poor behaviour under right models in small samples (Davidson & MacKinnon 1984, J. Econometrics 25:241), and simulated critical values as the remedy for tests of this
+kind (Horowitz 1994, J. Econometrics 61:395). With few readings some estimate usually lies at an edge of its range.
 
 Laboratories rejected at 0.05 by each check; how often the largest score test of a laboratory `quick` rejects is the one of the wrong parameter; mean cost of the
 estimate in nats per fresh session, over all cells and over those `quick` does not reject:

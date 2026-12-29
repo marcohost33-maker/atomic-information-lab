@@ -1103,8 +1103,8 @@ chain `r45`): 24 sessions of 100 readings, five estimated parameters, right labo
   cells, which the confirmed pooled figure (136 of 157) hides.
 * **No rejection is no proof.** The check misses 99 of 256 wrong assumptions of this size; they cost 0.21 nats per fresh session, twice what the estimation itself costs.
 
-**What follows for use.** Run `python -m atomic_information_lab hybrid-check --sessions FILE` before you quote an estimate. With fewer than some 200 readings the quick check rejects right models too often (21 of
-200 with 80 readings, exploratory); the command then advises `--replicates 99`.
+**What follows for use.** Run `python -m atomic_information_lab hybrid-check --sessions FILE` before you quote an estimate. With fewer than some 200 readings add
+`--replicates 99`: of 200 right laboratories with 80 readings the quick check rejects 22, the simulated one 11 (exploratory, `docs/HYBRID_CHECK_SUPPLEMENT.json`). The command says so itself.
 
 ## How it is verified
 

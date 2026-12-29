@@ -31,13 +31,15 @@ Changelog; versioning: SemVer.
 - `hybrid_check.py`: `check_hybrid` (six measures of the normal scores and a score test of every parameter not estimated; quick, or with `replicates` a
   parametric bootstrap that estimates anew every time) and `predictive_scores`. CLI `hybrid-check --sessions FILE`.
 - `scripts/hybrid_check_campaign.py`, `docs/HYBRID_CHECK_PROTOCOL.md`, `docs/HYBRID_CHECK_EXPLORATION.json`, `docs/HYBRID_CHECK_RESULTS.json`, chain `r45`: H69 to H76,
-  all confirmed. Findings N-101 to N-106 (FINDINGS section 20).
+  all confirmed. Findings N-101 to N-107 (FINDINGS section 20).
 - Added after the registered run: `HybridCheck.suspects`. The largest score test had named the wrong instrument in 20 of 22 cells with a wrong back-action, because with
   estimated rates only ratios of back-actions can be seen. No p-value changed.
 - Changed after the registered run: the slopes behind the score tests are derivatives carried along in the filter, no longer difference quotients. Their step was too small next to zero (figures
   differed between machines) and too large for `bias_ar` (score test off by up to 0.75). The score tests are checked against 120 digits on random models, extremes included. `quick` rejects 271 instead of 270 of the 448 wrong laboratories, and the same 4 of 192 right ones.
+- `scripts/hybrid_check_supplement.py`, `docs/HYBRID_CHECK_SUPPLEMENT.json` (post hoc): the whole run once more with the corrected module gives the same eight verdicts. With 80 readings the quick
+  check rejects 22 of 200 right models, the simulated one 11.
 - `hybrid-check` prints a note when the quick check is used on fewer than 200 readings.
-- Tests: `tests/test_r45_check.py`, `test_r45_runner.py`, `test_r45_results.py`. Mutants M132-M148 (148 in total).
+- Tests: `tests/test_r45_check.py`, `test_r45_runner.py`, `test_r45_results.py`, `test_r45_supplement.py`. Mutants M132-M148 (148 in total).
 - CI: the four test jobs run in four processes. In one process the suite had outgrown the 20-minute limit on Windows.
 - `scripts/mutation_probe.py --jobs N` runs several suites at a time, each on its own copy, and reports progress on stderr. With 148 mutants one CI shard had run into the 45-minute limit on one core.
   `SUITE_COST` measured again.

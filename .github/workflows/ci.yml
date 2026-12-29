@@ -63,9 +63,10 @@ jobs:
   fuzzy-libm:
     # The figures of the C math library move by up to one unit in the last place (tests/_fuzzy_libm.py): what
     # passes here does not depend on the platform's rounding of exp, log or erfc.
+    # In one process on purpose (see above), hence 20 minutes; the same job may take 1.6 times as long on another runner.
     name: tests with another math library
     runs-on: ubuntu-latest
-    timeout-minutes: 30
+    timeout-minutes: 45
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
