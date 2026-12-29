@@ -81,13 +81,13 @@ SIGN_TESTS = {  # id: (parameters, sessions, worse arm, better arm)
     "H80": ("rates", FEW, "mixed", "sharp"),
 }
 FORECAST = {  # stated probabilities, set after the exploration on pilot settings
-    "H77": 0.95,
-    "H78": 0.95,
-    "H79": 0.94,
-    "H80": 0.83,
-    "H81": 0.93,
-    "H82": 0.98,
-    "H83": 0.85,
+    "H77": 0.64,
+    "H78": 0.66,
+    "H79": 0.74,
+    "H80": 0.6,
+    "H81": 0.72,
+    "H82": 0.97,
+    "H83": 0.7,
 }
 
 
